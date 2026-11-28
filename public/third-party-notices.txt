@@ -52,7 +52,8 @@ Adapted from commit a2d2929 (script.js) in
 src/components/ui/cursor-fluid/fluid-engine.js, which keeps the full MIT notice.
 Changes: encapsulated init/destroy, hover painting from window pointer events,
 transparent overlay, generated dithering noise applied only where bloom exists,
-context-loss and half-float fallbacks; dat.gui, analytics, promo, screenshot,
+context-loss and half-float fallbacks, canvas resolution capped at 1920 px;
+dat.gui, analytics, promo, screenshot,
 keyboard and touch input removed.
 
 MIT License

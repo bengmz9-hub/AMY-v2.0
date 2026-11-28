@@ -30,7 +30,11 @@ SOFTWARE.
 // paints on hover (no button needed) from window events supplied by the caller;
 // the dithering PNG is replaced by a generated noise texture and dithering is
 // only added where there is bloom (a transparent overlay must stay empty);
-// throws instead of crashing on missing half-float render targets.
+// throws instead of crashing on missing half-float render targets; the canvas
+// drawing buffer is capped at MAX_CANVAS_SIDE px on its longest side.
+
+// Longest side of the canvas drawing buffer, in device pixels (see pixelRatio()).
+const MAX_CANVAS_SIDE = 1920;
 
 export const AMY_FLUID_CONFIG = Object.freeze({
   SIM_RESOLUTION: 128,
@@ -775,8 +779,17 @@ export function createFluidEngine(canvas, options = {}) {
     displayMaterial.setKeywords(keywords);
   }
 
+  // AMY: cap the drawing buffer. The dye is ~2k px at most, so drawing the display
+  // pass (shading, bloom, sunrays, dithering) at full 4K/150 % (3840 px) only
+  // multiplied per-pixel cost without adding detail; the browser upscales instead.
+  function pixelRatio() {
+    const dpr = window.devicePixelRatio || 1;
+    const longest = Math.max(canvas.clientWidth, canvas.clientHeight) * dpr;
+    return longest > MAX_CANVAS_SIDE ? dpr * MAX_CANVAS_SIDE / longest : dpr;
+  }
+
   function scaleByPixelRatio(input) {
-    return Math.floor(input * (window.devicePixelRatio || 1));
+    return Math.floor(input * pixelRatio());
   }
 
   function resizeCanvas() {
