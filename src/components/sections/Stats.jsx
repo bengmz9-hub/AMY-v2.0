@@ -1,3 +1,4 @@
+// @ts-check
 // Stats — bento grid con stagger al entrar (estilo Folira).
 // Datos de juego, sin identificadores de cuentas sociales.
 // CSS: .stats-section .bento-card (stagger) en index.css.

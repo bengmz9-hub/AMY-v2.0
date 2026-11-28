@@ -1,9 +1,17 @@
+// @ts-check
 // WordReveal — títulos estilo Folira/Create®: texto que se revela en cascada al entrar en viewport.
 // parts: [{ t: 'texto', hl: false }] — hl marca el segmento con la clase .highlight existente del repo.
 // mode: 'words' (default, Folira) | 'letters' (Create®, letra a letra, más cinematográfico).
 // Respeta prefers-reduced-motion (todo visible al instante). CSS: bloque wr-* en index.css.
 import { useEffect, useRef } from 'react';
 
+/**
+ * @param {object} props
+ * @param {'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6' | 'p' | 'span' | 'div'} [props.as] Etiqueta HTML del título.
+ * @param {string} [props.className]
+ * @param {Array<{ t: string, hl?: boolean }>} props.parts
+ * @param {'words' | 'letters'} [props.mode]
+ */
 export default function WordReveal({ as: Tag = 'h2', className = '', parts, mode = 'words' }) {
   const ref = useRef(null);
 
