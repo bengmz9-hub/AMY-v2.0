@@ -5,23 +5,23 @@ import './cursor-fluid.css';
 // Global cursor ink (WebGL fluid, MIT, see fluid-engine.js). Mouse/pen with hover only:
 // touch devices do not mount it (decision 17-nov-2026: a tap is not a hover cursor).
 const FINE_POINTER = '(pointer: fine) and (hover: hover)';
-// Deliberate exception to the `amy-ignore-reduced-motion` Vite plugin (decision
-// 17-nov-2026): this decorative layer honours the OS preference and is not mounted.
-// The query is assembled at runtime so the plugin's literal rewrite does not touch it.
-const REDUCED_MOTION = ['(prefers-reduced-motion', 'reduce)'].join(': ');
-// Nebulosa phases where the yellow cloud is on screen, until AMY is formed (decision 17-nov-2026).
-const YELLOW_PHASES = new Set(['birth', 'field', 'amy']);
+// Like the rest of the site, the fluid ignores prefers-reduced-motion (decision
+// 28-nov-2026, replaces the 17-nov exception).
+// The ink only paints on the Nebulosa screen with AMY formed and the social links
+// (decision 28-nov-2026, replaces "everywhere except the yellow cloud" of 17-nov).
+// After 'hold' the chapter reports 'recompose' / 'about' (NebulosaChapter.jsx).
+const LINKS_PHASES = new Set(['logos', 'labelsIn', 'hold']);
 // Simulated seconds after the last splat before the loop stops. With
 // DENSITY_DISSIPATION 3.68 the ink is far below 1/255 well before this.
 const IDLE_SECONDS = 3;
 
 function canMount() {
-  return typeof window !== 'undefined' && window.matchMedia(FINE_POINTER).matches && !window.matchMedia(REDUCED_MOTION).matches;
+  return typeof window !== 'undefined' && window.matchMedia(FINE_POINTER).matches;
 }
 
-function yellowNebulaOnScreen() {
+function linksScreenOnScreen() {
   const view = document.querySelector('#nebulosa-chapter .nebulosa-viewport');
-  return Boolean(view && view.dataset.active === 'true' && YELLOW_PHASES.has(view.dataset.phase));
+  return Boolean(view && view.dataset.active === 'true' && LINKS_PHASES.has(view.dataset.phase));
 }
 
 export default function CursorFluid({ startupCoverActive = false }) {
@@ -30,11 +30,10 @@ export default function CursorFluid({ startupCoverActive = false }) {
   blockedByStartup.current = startupCoverActive;
 
   useEffect(() => {
-    const fine = window.matchMedia(FINE_POINTER), reduced = window.matchMedia(REDUCED_MOTION);
+    const fine = window.matchMedia(FINE_POINTER);
     const update = () => setEnabled(canMount());
     fine.addEventListener('change', update);
-    reduced.addEventListener('change', update);
-    return () => { fine.removeEventListener('change', update); reduced.removeEventListener('change', update); };
+    return () => fine.removeEventListener('change', update);
   }, []);
 
   return enabled ? <CursorFluidCanvas blockedByStartup={blockedByStartup} /> : null;
@@ -48,7 +47,7 @@ function CursorFluidCanvas({ blockedByStartup }) {
     const canvas = canvasRef.current;
     let engine = null, frameId = 0, lastTime = 0, idleTime = IDLE_SECONDS, lost = false, disposed = false;
 
-    const blocked = () => blockedByStartup.current || yellowNebulaOnScreen();
+    const blocked = () => blockedByStartup.current || !linksScreenOnScreen();
 
     function start() {
       try {
