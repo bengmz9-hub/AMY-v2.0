@@ -761,7 +761,9 @@ export default function Hero({ startupCoverActive = false, onStartupProgress }) 
     if (gameplayVideo.current) {
       try {
         gameplayVideo.current.currentTime = 0;
-      } catch {}
+      } catch {
+        // Seeking can throw before the video has metadata; it is still at 0 then, so skipping the rewind is safe.
+      }
     }
     if (runway.current) {
       const top = Math.max(0, window.scrollY + runway.current.getBoundingClientRect().top);

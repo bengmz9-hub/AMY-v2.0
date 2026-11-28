@@ -1099,15 +1099,9 @@ function buildParticleGeometry(fields, width, height, targetQuads, rgbaData) {
     const cb = tintB * energy;
 
     const vBase = q * 4;
-    const arm = (cloudRand() - 0.5) * Math.PI * 3.4;
-    const branch = cloudRand() < 0.62 ? 0 : 1;
-    const radius = 0.15 + cloudRand() * 0.7;
-    const gx = cloudRand() + cloudRand() + cloudRand() + cloudRand() - 2;
-    const gy = cloudRand() + cloudRand() + cloudRand() + cloudRand() - 2;
-    const gz = cloudRand() + cloudRand() + cloudRand() + cloudRand() - 2;
-    const cloudX = Math.sin(arm) * (0.65 + radius * 0.45) + gx * 0.32 + (branch ? 0.35 : -0.2);
-    const cloudY = Math.cos(arm * 0.73) * 0.42 + gy * 0.30 + (branch ? 0.2 : -0.12);
-    const cloudZ = Math.sin(arm * 0.83 + branch * 1.7) * 0.75 + gz * 0.38;
+    // The old procedural cloud (replaced by sampleCloud) drew 15 values per shard.
+    // Keep the draws so the seeded sequence, and every shard after this one, stays identical.
+    for (let d = 0; d < 15; d++) cloudRand();
     const structuredCloud = sampleCloud(q);
     for (let k = 0; k < 4; k++) {
       const lx = localCorners[k][0];

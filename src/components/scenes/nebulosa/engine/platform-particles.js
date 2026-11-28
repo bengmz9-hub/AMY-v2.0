@@ -114,9 +114,8 @@ function buildGeometry(THREE, mask, seed, count) {
     const pixel=mask.pixels[Math.floor(rand()*mask.pixels.length)],py=Math.floor(pixel/mask.sourceWidth),px=pixel-py*mask.sourceWidth;
     const x=(px-mask.left+.5)/mask.width-.5,y=(mask.height*.5-(py-mask.top+.5))/mask.width;
     const radius=.0035+rand()*.0025,angle=rand()*Math.PI*2,cs=Math.cos(angle),sn=Math.sin(angle),phase=rand();
-    const arm=(rand()-.5)*Math.PI*3.4,branch=rand()<.62?0:1,r=.15+rand()*.7;
-    const gx=rand()+rand()+rand()+rand()-2,gy=rand()+rand()+rand()+rand()-2,gz=rand()+rand()+rand()+rand()-2;
-    const c=[Math.sin(arm)*(.65+r*.45)+gx*.32+(branch?.35:-.2),Math.cos(arm*.73)*.42+gy*.30+(branch?.2:-.12),Math.sin(arm*.83+branch*1.7)*.75+gz*.38];
+    // The old procedural cloud (replaced by sampleCloud) drew 15 values per particle; keep them so the seeded sequence is unchanged.
+    for(let d=0;d<15;d++)rand();
     const sourceCloud=sampleCloud(q,seed);
     const e=.19+rand()*.62;
     for(let k=0;k<4;k++){

@@ -1,4 +1,4 @@
-import { useId, useState, useEffect } from 'react';
+import { useId, useState } from 'react';
 import './archive-details.css';
 
 const SECTIONS = [{ key: 'perfil', label: 'Perfil' }, { key: 'habilidades', label: 'Kit' }, { key: 'consejos', label: 'Tips' }];
@@ -6,7 +6,12 @@ const KEYS = ['C', 'Q', 'E', 'X'];
 
 export function ArchivePortrait({ agent, className = '' }) {
   const [failed, setFailed] = useState(false);
-  useEffect(() => setFailed(false), [agent.img]);
+  // Reset during render when the image changes (no effect, no extra paint with the old state).
+  const [shownImg, setShownImg] = useState(agent.img);
+  if (shownImg !== agent.img) {
+    setShownImg(agent.img);
+    setFailed(false);
+  }
   return <div className={`archive-portrait ${className}`} data-portrait-failed={failed} style={{ background: agent.fallbackBg }}>
     {failed ? <div className="archive-portrait__fallback" role="img" aria-label={`Retrato de ${agent.name} no disponible`}><span>{agent.name}</span></div>
       : <img key={agent.img} data-card-portrait src={agent.img} alt={`Retrato de ${agent.name}`} draggable="false" decoding="async" onError={() => setFailed(true)} />}
