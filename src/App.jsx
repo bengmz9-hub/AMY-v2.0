@@ -7,7 +7,6 @@ import { useScrollProgress } from '@/hooks/useScrollProgress.js';
 import { useWheelPulse } from '@/hooks/useWheelPulse.js';
 import { useScreenSteps } from '@/hooks/useScreenSteps.js';
 import StartupCover, { shouldPrepareStartup } from '@/components/ui/StartupCover.jsx';
-import CursorFluid from '@/components/ui/cursor-fluid/CursorFluid.jsx';
 
 export default function App() {
   const [startup, setStartup] = useState(() => ({
@@ -52,7 +51,6 @@ export default function App() {
         <NebulosaChapter startupCoverActive={startup.active} startupFontsReady={Boolean(startupTasks.fonts && startupTasks.fonts !== 'pending')} onStartupProgress={reportStartup} />
       </main>
       {startup.active && <StartupCover tasks={startupTasks} onFinish={finishStartup} onFontsPrepared={reportFonts} />}
-      <CursorFluid startupCoverActive={startup.active} />
 
     </>
   );
