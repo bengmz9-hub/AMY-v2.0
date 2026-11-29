@@ -37,7 +37,6 @@ export default function Hero({ startupCoverActive = false, onStartupProgress }) 
   const sageCard = useRef(null);
   const portraitImage = useRef(null);
   const plateImage = useRef(null);
-  const prepareFullVideo = useRef(startupCoverActive);
   const startupCallback = useRef(onStartupProgress);
   startupCallback.current = onStartupProgress;
   const startupTasks = useRef({ portrait: 'pending', plate: 'pending', video: 'pending', layout: 'pending', heroAssets: 'pending' });
@@ -47,7 +46,8 @@ export default function Hero({ startupCoverActive = false, onStartupProgress }) 
     startupCallback.current?.(startupTasks.current);
   }, []);
 
-  const visible = useRef(true);
+  // False until the observer reports the stage: an entry below the Hero must not start the video.
+  const visible = useRef(false);
   const redraw = useRef(() => {});
   const initialHomeFragment = useRef(typeof window !== 'undefined' && window.location.hash === '#amy-home');
   const phaseRef = useRef('gameplay');
@@ -85,7 +85,11 @@ export default function Hero({ startupCoverActive = false, onStartupProgress }) 
       : asset('videos/valorant-gameplay-720p-h264.mp4');
   // A complete Blob, rather than preload="auto", guarantees the selected file
   // is downloaded. Keep it for replay/loop after the cover has disappeared.
-  const videoSrc = prepareFullVideo.current
+  const [fullVideo, setFullVideo] = useState(startupCoverActive);
+  // The cover left (Continue, watchdog, navigation) before the Blob was complete:
+  // stream the file instead of leaving <video> without a source.
+  if (fullVideo && !startupCoverActive && downloadedVideo?.url !== gameplaySrc) setFullVideo(false);
+  const videoSrc = fullVideo
     ? (downloadedVideo?.url === gameplaySrc ? downloadedVideo.src : undefined)
     : gameplaySrc;
   const staticScene = reduced || portraitError;
@@ -103,7 +107,7 @@ export default function Hero({ startupCoverActive = false, onStartupProgress }) 
   }, [gameplayCodec]);
 
   useEffect(() => {
-    if (!prepareFullVideo.current) return;
+    if (!fullVideo) return;
     const controller = new AbortController();
     let objectURL;
     fetch(gameplaySrc, { signal: controller.signal }).then(async response => {
@@ -122,7 +126,7 @@ export default function Hero({ startupCoverActive = false, onStartupProgress }) 
         setDownloadedVideo(prev => (prev?.src === objectURL ? null : prev));
       }
     };
-  }, [gameplaySrc, onGameplayError]);
+  }, [fullVideo, gameplaySrc, onGameplayError]);
 
   useEffect(() => {
     if (!startupCoverActive) return;
@@ -195,7 +199,7 @@ export default function Hero({ startupCoverActive = false, onStartupProgress }) 
   }, [reportStartup]);
 
   useEffect(() => {
-    if ((!prepareFullVideo.current && staticScene) || gameplayFailed) {
+    if ((!fullVideo && staticScene) || gameplayFailed) {
       reportStartup('video', gameplayFailed ? 'fallback' : 'ready');
       return;
     }
@@ -208,7 +212,7 @@ export default function Hero({ startupCoverActive = false, onStartupProgress }) 
     video.addEventListener('loadeddata', loaded);
     loaded();
     return () => video.removeEventListener('loadeddata', loaded);
-  }, [staticScene, gameplayFailed, videoSrc, reportStartup]);
+  }, [fullVideo, staticScene, gameplayFailed, videoSrc, reportStartup]);
 
   useEffect(() => {
     const visibleDraw = () => { if (!document.hidden) redraw.current(); };
@@ -896,7 +900,7 @@ export default function Hero({ startupCoverActive = false, onStartupProgress }) 
               muted
               loop
               playsInline
-              preload="auto"
+              preload={fullVideo ? 'auto' : 'metadata'}
               tabIndex={-1}
               data-codec={gameplayCodec}
               onLoadedMetadata={() => {

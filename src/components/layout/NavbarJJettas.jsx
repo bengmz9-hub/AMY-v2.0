@@ -185,14 +185,14 @@ export default function NavbarJJettas({ startupCoverActive = false }) {
               </div>
             ))}
           </nav>
-          <div className="jj-socials" aria-label="Redes de AMY">
+          <nav className="jj-socials" aria-label="Redes de AMY">
             {SOCIALS.map((social) => (
               <a key={social.label} href={social.href} target="_blank" rel="noopener noreferrer" className="jj-social-link" onClick={navigate}>
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d={social.path} /></svg>
                 <span className="jj-social-handle">{social.label}</span>
               </a>
             ))}
-          </div>
+          </nav>
         </div>
         <footer className="jj-overlay-footer">
           <div>© 2026 AMYJGIL <span className="jj-footer-sep">·</span> <span className="jj-footer-description">VALORANT CREATOR ECOSYSTEM</span><span className="jj-footer-sep">·</span><a href={`${import.meta.env.BASE_URL}third-party-notices.txt`} target="_blank" rel="noopener noreferrer" onClick={navigate}>Créditos visuales</a></div>

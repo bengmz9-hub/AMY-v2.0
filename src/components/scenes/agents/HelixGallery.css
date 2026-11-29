@@ -73,7 +73,7 @@
 .helix-counter { font: 500 10px/1.2 'Inter', sans-serif; letter-spacing: 0.12em; color: #cba2af; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .helix-name { font: 400 clamp(22px, 2.3vw, 36px)/1.1 'Qadone', sans-serif; font-synthesis: none; text-transform: uppercase; }
 .helix-navigation { display: flex; flex-shrink: 0; gap: 10px; }
-.helix-arrow { appearance: none; width: 46px; height: 46px; display: grid; place-items: center; padding: 0; background: #1b111840; color: inherit; border: 1px solid #c07a8b70; border-radius: 50%; cursor: pointer; transition: background 0.2s, border-color 0.2s; }
+.helix-arrow { appearance: none; width: 46px; height: 46px; min-width: 44px; min-height: 44px; display: grid; place-items: center; padding: 0; background: #1b111840; color: inherit; border: 1px solid #c07a8b70; border-radius: 50%; cursor: pointer; transition: background 0.2s, border-color 0.2s; }
 .helix-arrow svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.25; }
 .helix-arrow:hover { background: #c07a8b25; border-color: #dc9cb1; }
 .helix-arrow:disabled, .helix-portrait:disabled { cursor: default; }
@@ -83,7 +83,7 @@
   .helix-current { flex-direction: column-reverse; align-items: flex-start; gap: 7px; }
   .helix-name { font-size: 25px; }
   .helix-counter { font-size: 9px; }
-  .helix-arrow { width: 42px; height: 42px; }
+  .helix-arrow { width: 44px; height: 44px; }
   .helix-caption { font-size: 8px; left: 8px; right: 8px; bottom: 10px; letter-spacing: 0.06em; }
 }
 

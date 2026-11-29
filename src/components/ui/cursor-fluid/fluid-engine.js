@@ -23,7 +23,7 @@ SOFTWARE.
 */
 
 // Adapted from PavelDoGreat/WebGL-Fluid-Simulation, commit a2d2929 (script.js).
-// Original copy and SHA-256 kept in .audit/cursor-fluid-20261117/original/.
+// Original copy and SHA-256 kept in the external audit archive, amyfullgas-audit/cursor-fluid-20261117/original/.
 // Adaptations for AMY: wrapped in createFluidEngine()/destroy() with no module
 // globals; dat.gui, Google Analytics, promo popup, screenshot, checkerboard,
 // keyboard shortcuts, start-up splats and touch input removed; the pointer

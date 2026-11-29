@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import net from 'node:net';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -40,18 +40,22 @@ function freePort() {
   });
 }
 
+const offlineFontCSS = ['Antonio', 'Cinzel', 'Inter', 'Rajdhani', 'Qadone'].map(name =>
+  `@font-face{font-family:${name};src:local(Arial);font-weight:100 900;}`).join('\n');
+
 async function startPreview() {
+  await access(path.join(root, 'dist/index.html'));
   const port = Number(process.env.AMY_TEST_PORT || await freePort());
   const viteBin = path.join(root, 'node_modules/vite/bin/vite.js');
   let logs = '';
-  preview = spawn(process.execPath, [viteBin, 'preview', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], {
+  preview = spawn(process.execPath, [viteBin, 'preview', '--base', '/AMY-v2.0/', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], {
     cwd: root,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   preview.stdout.on('data', chunk => { logs += chunk; });
   preview.stderr.on('data', chunk => { logs += chunk; });
 
-  const url = `http://127.0.0.1:${port}/`;
+  const url = `http://127.0.0.1:${port}/AMY-v2.0/`;
   for (let attempt = 0; attempt < 50; attempt++) {
     if (preview.exitCode !== null) throw Error(`vite preview exited early (${preview.exitCode}): ${logs}`);
     try {
@@ -190,6 +194,14 @@ async function scenario(name, options, run) {
   page.on('pageerror', error => record('js', error.message));
   page.on('console', item => { if (item.type() === 'error') record('console', item.text()); });
   page.on('response', response => { if (response.status() >= 400) record('http', `${response.status()} ${response.url()}`); });
+  await page.route('https://fonts.googleapis.com/**', async route => {
+    try {
+      const response = await route.fetch({ timeout: 3000 });
+      await route.fulfill({ response });
+    } catch {
+      await route.fulfill({ status: 200, contentType: 'text/css', body: offlineFontCSS });
+    }
+  });
   try {
     if (interrupted) throw Error('Run interrupted.');
     await run(page, context);
@@ -433,12 +445,17 @@ try {
       await page.mouse.move(8,40);
       const before=await page.evaluate(()=>scrollY);
       const type=kind==='reverse'?'wheel':kind==='pointer'?'pointerdown':kind==='touch'?'touchstart':'keydown';
-      const {cdpAck}=await dispatchWheelAndWaitForDOM(client,page,{deltaY:120});
-      if(kind==='active-key')await page.waitForFunction(origin=>scrollY>origin+122,before);
       await page.evaluate(type=>{
         window.__cancelArrival=null;
-        addEventListener(type,e=>{window.__cancelArrival={trusted:e.isTrusted,y:scrollY,at:performance.now(),delta:e.deltaY};},{once:true,capture:true,passive:true});
+        const onCancel=e=>{
+          if(type==='wheel'&&e.deltaY>0)return;
+          removeEventListener(type,onCancel,{capture:true});
+          window.__cancelArrival={trusted:e.isTrusted,y:scrollY,at:performance.now(),delta:e.deltaY};
+        };
+        addEventListener(type,onCancel,{capture:true,passive:true});
       },type);
+      const {cdpAck}=await dispatchWheelAndWaitForDOM(client,page,{deltaY:120});
+      if(kind==='active-key')await page.waitForFunction(origin=>scrollY>origin+122,before);
       if(kind==='reverse')await client.send('Input.dispatchMouseEvent',{type:'mouseWheel',x:8,y:40,deltaX:0,deltaY:-40});
       else if(kind==='pointer')await page.mouse.click(8,40);
       else if(kind==='touch'){

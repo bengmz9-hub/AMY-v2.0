@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const root = process.env.AMY_STEPS_URL || 'http://127.0.0.1:4190/AMY-v2.0/';
-const output = process.env.AMY_STEPS_OUTPUT || '.audit/screen-steps-20261108/native-first';
+const output = process.env.AMY_STEPS_OUTPUT || join(tmpdir(), 'amy-screen-steps'); // never inside the repo
 await mkdir(output,{recursive:true});
 const browser = await chromium.launch({channel:'chrome',headless:true});
 const report={url:root,browser:browser.version(),method:'Chrome native wheel/keyboard/CDP; no physical mouse',checks:[],cases:[],errors:[]};
@@ -51,6 +53,17 @@ try{
           if(now-started<7000&&(s.phase!=='hold'||now-started<500))requestAnimationFrame(sample);else resolve(samples);}
         requestAnimationFrame(sample);
       })):null;
+      const wormholeJourney=label==='Setup'?page.evaluate(()=>new Promise(resolve=>{
+        const samples=[],started=performance.now();
+        function sample(now){
+          const s=window.nebulosaPreview.getState();
+          const webglOp=document.getElementById('webgl-canvas')?.style.opacity||'';
+          const wormVis=document.querySelector('.nebulosa-recomposition')?.style.visibility||'';
+          samples.push({at:now-started,phase:s.phase,closing:s.closingProgress,mode:s.transitionMode,webglOp,wormVis,aboutOp:Number(document.querySelector('.amy-about')?.style.opacity||0),aboutInert:Boolean(document.querySelector('.amy-about')?.inert)});
+          if(now-started<7000&&(s.closingProgress<1||now-started<500))requestAnimationFrame(sample);else resolve(samples);
+        }
+        requestAnimationFrame(sample);
+      })):null;
       await page.mouse.wheel(0,120);await destination(page,label);
       if(transformation){const samples=await transformation;report.transformation=samples;
         const solar=samples.findIndex(s=>s.birth>.95&&s.amy<.05),morph=samples.findIndex(s=>s.amy>.05&&s.amy<.95);
@@ -61,10 +74,25 @@ try{
         check('AMY receives at least three times the brief Solar screen time',span('amy')>=span('field')*3,{solar:span('field'),amy:span('amy')});
         check('Single-step arrival has no long reconstruction pause',samples.at(-1).at<3800,{milliseconds:samples.at(-1).at});
       }
+      if(wormholeJourney){const samples=await wormholeJourney;report.wormholeJourney=samples;
+        const rec=samples.filter(s=>s.phase==='recompose');
+        const duration=rec.length?(rec.at(-1).at-rec[0].at):0;
+        const doublePortrait=rec.filter(s=>s.mode==='wormhole'&&Number(s.webglOp)>0).length;
+        const endState=await page.evaluate(()=>({wormVis:getComputedStyle(document.querySelector('.nebulosa-recomposition')).visibility,aboutOp:Number(getComputedStyle(document.querySelector('.amy-about')).opacity),aboutInert:document.querySelector('.amy-about').inert}));
+        check('One gesture crosses wormhole recompose in 2200 to 4200ms',rec.length>5&&rec.every(s=>s.mode==='wormhole')&&duration>=2200&&duration<=4200,{frames:rec.length,milliseconds:Math.round(duration)});
+        check('Wormhole hand-off hides real WebGL portrait with zero double portrait',doublePortrait===0,{doublePortrait,recomposeFrames:rec.length});
+        check('Setup arrival hides wormhole canvas and exposes opaque interactive panel',endState.wormVis==='hidden'&&endState.aboutOp===1&&!endState.aboutInert,endState);
+      }
       if(['AMY','Setup'].includes(label))await page.screenshot({path:output+'/'+label+'.png'});
     }
     const end=await page.evaluate(()=>scrollY);await page.mouse.wheel(0,120);check('No blank tail beyond Setup',(await settle(page))===end);
-    for(const label of ['AMY','Helix','Hero','Gameplay']){await page.mouse.wheel(0,-120);await destination(page,label);}
+    for(const label of ['AMY','Helix','Hero','Gameplay']){
+      await page.mouse.wheel(0,-120);await destination(page,label);
+      if(label==='AMY'){
+        const restored=await page.evaluate(()=>({webglOp:document.getElementById('webgl-canvas')?.style.opacity,wormVis:getComputedStyle(document.querySelector('.nebulosa-recomposition')).visibility,links:document.querySelectorAll('a.nebulosa-social[data-link-active="true"]').length}));
+        check('Reverse from Setup restores real WebGL portrait and hides wormhole',restored.webglOp==='1'&&restored.wormVis==='hidden'&&restored.links===5,restored);
+      }
+    }
   });
   await scenario('one-rapid-burst-one-screen',{},async(page,context)=>{
     await ready(page,'#amy-home');const client=await context.newCDPSession(page),pending=[];

@@ -92,7 +92,9 @@ void main(){
 async function rasterize(url) {
   const image = new Image(); image.src = url; await image.decode();
   const canvas = document.createElement('canvas');
-  const aspect = image.naturalHeight / image.naturalWidth;
+  // A viewBox-only SVG can report 0×0 in some browsers; a square canvas keeps its
+  // proportions (preserveAspectRatio) and the opaque-bounds crop below finds the mark.
+  const aspect = image.naturalWidth && image.naturalHeight ? image.naturalHeight / image.naturalWidth : 1;
   canvas.width = 512; canvas.height = Math.round(512 * aspect);
   const context = canvas.getContext('2d', { willReadFrequently: true });
   context.drawImage(image, 0, 0, canvas.width, canvas.height);

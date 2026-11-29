@@ -17,6 +17,8 @@ const ASSETS = {
   rgbaUrl: new URL('./assets/amy-rgba.png', import.meta.url).href,
   hairUrl: new URL('./assets/hair-weight.f32', import.meta.url).href
 };
+const interactionAbort = new AbortController();
+const listen = (target, type, handler) => target.addEventListener(type, handler, { signal: interactionAbort.signal });
 
 const DEFAULTS = {
   mode: 'portrait',
@@ -560,12 +562,12 @@ function initThree() {
 
   // Three already prevents the default and rebuilds its GL state on restore; here the
   // chapter is told so it can show the fallback while the context is gone and resume after.
-  dom.canvas.addEventListener('webglcontextlost', () => {
+  listen(dom.canvas, 'webglcontextlost', () => {
     state.error = 'Se perdió el contexto gráfico (WebGL).';
     setStatusUI('error', 'Se perdió el contexto gráfico', 'Recarga la página si la escena no vuelve.', false);
     window.dispatchEvent(new CustomEvent('amy-engine-status'));
   });
-  dom.canvas.addEventListener('webglcontextrestored', () => {
+  listen(dom.canvas, 'webglcontextrestored', () => {
     state.error = '';
     setStatusUI('ready', '', '');
     renderFrameSync(0);
@@ -1368,6 +1370,7 @@ function updateDepthPositions(newDepthScale) {
 
 function renderComparisonCanvas() {
   if (!loadedAssets || !camera) return;
+  if (state.mode !== 'comparison') return;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const w = window.innerWidth;
   const h = window.innerHeight;
@@ -1787,12 +1790,12 @@ function bindInteraction() {
     portraitPoints?.field.clear();
     if (state.status === 'ready') renderFrameSync(0);
   };
-  window.addEventListener('blur', clearPointerInput);
-  document.addEventListener('visibilitychange', () => {
+  listen(window, 'blur', clearPointerInput);
+  listen(document, 'visibilitychange', () => {
     if (document.hidden) clearPointerInput();
     syncAnimationLoop();
   });
-  window.matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', e => {
+  listen(window.matchMedia('(prefers-reduced-motion: reduce)'), 'change', e => {
     state.reducedMotion = e.matches;
     state.targetYawDeg = 0;
     state.targetPitchDeg = 0;
@@ -1803,7 +1806,7 @@ function bindInteraction() {
     updateMotionButton();
     renderFrameSync(0);
   });
-  window.addEventListener('resize', () => {
+  listen(window, 'resize', () => {
     if (!renderer || !postProcessor) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     renderer.setPixelRatio(dpr);
@@ -1818,17 +1821,17 @@ function bindInteraction() {
 
   let draggingDivider = false;
 
-  dom.comparisonDivider.addEventListener('pointerdown', (e) => {
+  listen(dom.comparisonDivider, 'pointerdown', (e) => {
     draggingDivider = true;
     dom.comparisonDivider.setPointerCapture(e.pointerId);
     e.stopPropagation();
   });
 
-  window.addEventListener('pointerup', () => {
+  listen(window, 'pointerup', () => {
     draggingDivider = false;
   });
 
-  dom.stage.addEventListener('pointermove', (e) => {
+  listen(dom.stage, 'pointermove', (e) => {
     const rect = dom.stage.getBoundingClientRect();
     const nx = clamp((e.clientX - rect.left) / Math.max(1, rect.width), 0, 1);
     const ny = clamp((e.clientY - rect.top) / Math.max(1, rect.height), 0, 1);
@@ -1853,48 +1856,48 @@ function bindInteraction() {
     state.targetPitchDeg = 0;
   });
 
-  dom.stage.addEventListener('pointerleave', () => {
+  listen(dom.stage, 'pointerleave', () => {
     state.pointerActive = false;
     state.targetYawDeg = 0;
     state.targetPitchDeg = 0;
   });
   // A touch drag has no hover state after release; let its local wake settle naturally.
-  dom.stage.addEventListener('pointerup', e => {
+  listen(dom.stage, 'pointerup', e => {
     if (e.pointerType !== 'mouse') state.pointerActive = false;
   });
-  dom.stage.addEventListener('pointercancel', clearPointerInput);
+  listen(dom.stage, 'pointercancel', clearPointerInput);
 
   for (const btn of dom.modeBtns) {
-    btn.addEventListener('click', () => {
+    listen(btn, 'click', () => {
       window.amyReview.setMode(btn.dataset.mode);
     });
   }
 
-  dom.splitSlider.addEventListener('input', (e) => {
+  listen(dom.splitSlider, 'input', (e) => {
     updateSplitUI(e.target.value);
   });
 
-  dom.depthSlider.addEventListener('input', (e) => {
+  listen(dom.depthSlider, 'input', (e) => {
     window.amyReview.setDepth(parseFloat(e.target.value));
   });
 
-  dom.particlesSlider.addEventListener('change', (e) => {
+  listen(dom.particlesSlider, 'change', (e) => {
     window.amyReview.setParticleCount(parseInt(e.target.value, 10));
   });
 
-  dom.particlesSlider.addEventListener('input', (e) => {
+  listen(dom.particlesSlider, 'input', (e) => {
     const val = parseInt(e.target.value, 10);
     dom.particlesOutput.textContent = `${Math.round(val / 1000)}k`;
   });
 
-  dom.resetBtn.addEventListener('click', () => {
+  listen(dom.resetBtn, 'click', () => {
     window.amyReview.reset();
   });
-  dom.motionBtn.addEventListener('click', () => {
+  listen(dom.motionBtn, 'click', () => {
     window.amyReview.setMotionPaused(!state.motionPaused);
   });
 
-  dom.retryBtn.addEventListener('click', () => {
+  listen(dom.retryBtn, 'click', () => {
     loadAndBuildAssets();
   });
 }
@@ -2144,6 +2147,120 @@ window.amyReview = {
   renderFrame() {
     renderFrameSync(0);
     return this.getStats();
+  },
+  getLivePose() {
+    if (!portraitGroup || !camera || state.status !== 'ready') return null;
+    return {
+      time: state.time,
+      rotX: portraitGroup.rotation.x,
+      rotY: portraitGroup.rotation.y,
+      portraitScale: motionUniforms.uPortraitScale.value,
+      baseX: portraitBaseX,
+      baseY: portraitBaseY,
+      camera: { left: camera.left, right: camera.right, top: camera.top, bottom: camera.bottom },
+      exposure: postProcessor?.compositeMat?.uniforms?.uExposure?.value ?? DEFAULTS.exposure,
+    };
+  },
+  exportWormholeGrains() {
+    if (state.status !== 'ready' || !portraitPoints?.points?.geometry || !platforms?.groups?.length) return null;
+    const fr = Math.fround;
+    const fract = v => v - Math.floor(v);
+    const clamp01 = v => Math.min(1, Math.max(0, v));
+    const sstep = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+    const lerp = (a, b, t) => a + (b - a) * t;
+    const hash = (x, y) => {
+      let px = fract(fr(x * 123.34)), py = fract(fr(y * 456.21));
+      const d = fr(px * (px + 45.32) + py * (py + 45.32));
+      px = fr(px + d); py = fr(py + d);
+      return fract(fr(px * py));
+    };
+    const noise2 = (x, y) => {
+      const cx = Math.floor(x), cy = Math.floor(y), fx = x - cx, fy = y - cy;
+      const bx = fx * fx * (3 - 2 * fx), by = fy * fy * (3 - 2 * fy);
+      return lerp(lerp(hash(cx, cy), hash(cx + 1, cy), bx), lerp(hash(cx, cy + 1), hash(cx + 1, cy + 1), bx), by);
+    };
+
+    const a = portraitPoints.points.geometry.attributes;
+    const u = portraitPoints.points.material.uniforms;
+    const n = a.position.count;
+    const aspectU = u.uPortraitAspect.value;
+    const chromaAmt = u.uPhotoChroma?.value ?? DEFAULTS.photoChroma;
+    const STRIDE = 10;
+    const portraitData = new Float32Array(n * STRIDE);
+    for (let i = 0; i < n; i++) {
+      const seed = a.aMotion.array[i * 4 + 2], hair = a.aMotion.array[i * 4 + 3];
+      const uCoord = a.uv.array[i * 2], vCoord = a.uv.array[i * 2 + 1];
+      const dust = a.aHairDust.array[i];
+      const du = uCoord - 0.55, dv = vCoord - 0.46;
+      const ax = 0.9063 * du - 0.4226 * dv, ay = 0.4226 * du + 0.9063 * dv;
+      const faceRadius = Math.hypot(ax / 0.25, ay / 0.34);
+      const protectedFace = 1 - sstep(1.0, 1.18, faceRadius);
+      const hairPeriphery = hair * (1 - protectedFace) * (1 - dust);
+      const grain = fract(seed * 17.13 + 0.61);
+      const jx = fract(seed * 83.17 + 0.31) - 0.5, jy = fract(seed * 107.11 + 0.73) - 0.5;
+      const x = a.position.array[i * 3] + jx * 0.065 * hairPeriphery;
+      const y = a.position.array[i * 3 + 1] + jy * 0.065 * hairPeriphery;
+      const z = a.position.array[i * 3 + 2];
+      const cr = a.color.array[i * 3], cg = a.color.array[i * 3 + 1], cb = a.color.array[i * 3 + 2];
+      let photoY = cr * 0.2126 + cg * 0.7152 + cb * 0.0722;
+      photoY += Math.min(photoY, 0.14) * hairPeriphery * (1 + 0.75 * grain);
+      const peak = Math.max(photoY - 0.25, 0);
+      photoY = Math.min(photoY, 0.25) + peak / (1 + 1.5 * peak);
+      const k = photoY * 1.65;
+      const r = k * lerp(1, a.aPhotoChroma.array[i * 3], chromaAmt);
+      const g = k * lerp(1, a.aPhotoChroma.array[i * 3 + 1], chromaAmt);
+      const b = k * lerp(1, a.aPhotoChroma.array[i * 3 + 2], chromaAmt);
+      const nz = 0.65 * noise2(uCoord * 8 + 1.7, vCoord * 10 + 8.2) + 0.35 * noise2(uCoord * 19 + 13.4, vCoord * 23 + 2.8);
+      const ex = Math.min(uCoord, 1 - uCoord) * aspectU, ey = Math.min(vCoord, 1 - vCoord);
+      const edgeWidth = lerp(0.18 + 0.06 * nz, 0.11, protectedFace);
+      const boundary = sstep(0, edgeWidth, Math.min(ex, ey));
+      const outer = (1 - sstep(1.10, 2.25, faceRadius + 0.18 * (nz - 0.5))) * lerp(0.60, 1, nz);
+      const contourCoverage = boundary * lerp(outer, 1, protectedFace);
+      const dustCoverage = (1 - protectedFace) * Math.exp(-1.2 * Math.max(faceRadius - 1.25, 0)) * lerp(0.2, 1, sstep(0.25, 0.75, nz));
+      const coverage = lerp(contourCoverage, dustCoverage, dust);
+      const hairSize = lerp(1, lerp(0.65, 1.55, grain), hairPeriphery);
+      const o = i * STRIDE;
+      portraitData[o] = x; portraitData[o + 1] = y; portraitData[o + 2] = z;
+      portraitData[o + 3] = r; portraitData[o + 4] = g; portraitData[o + 5] = b;
+      portraitData[o + 6] = coverage; portraitData[o + 7] = a.aDiameter.array[i] * hairSize;
+      portraitData[o + 8] = seed; portraitData[o + 9] = dust;
+    }
+
+    let totalLogoGrains = 0;
+    for (const grp of platforms.groups) totalLogoGrains += grp.mesh.geometry.attributes.position.count / 4;
+    const logoData = new Float32Array(totalLogoGrains * 5);
+    const glyphs = [];
+    let offsetFloats = 0;
+    for (const grp of platforms.groups) {
+      const ga = grp.mesh.geometry.attributes;
+      const count = ga.position.count / 4;
+      for (let q = 0; q < count; q++) {
+        const v0 = q * 4;
+        const cx = ga.aMotion.array[v0 * 4], cy = ga.aMotion.array[v0 * 4 + 1], phase = ga.aMotion.array[v0 * 4 + 2];
+        const dx = ga.position.array[v0 * 3] - ga.position.array[(v0 + 1) * 3];
+        const dy = ga.position.array[v0 * 3 + 1] - ga.position.array[(v0 + 1) * 3 + 1];
+        const o = offsetFloats + q * 5;
+        logoData[o] = cx; logoData[o + 1] = cy; logoData[o + 2] = Math.hypot(dx, dy);
+        logoData[o + 3] = ga.aEnergy.array[v0]; logoData[o + 4] = phase;
+      }
+      glyphs.push({
+        id: grp.id,
+        count,
+        offsetFloats,
+        aspect: grp.aspect,
+        bounds: { ...grp.bounds },
+        uTilt: grp.uniforms.uTilt.value,
+        uGrainScale: grp.uniforms.uGrainScale.value,
+        brand: grp.uniforms.uBrand.value.toArray(),
+      });
+      offsetFloats += count * 5;
+    }
+
+    return {
+      portrait: { count: n, stride: STRIDE, data: portraitData },
+      logos: { stride: 5, data: logoData, glyphs },
+      pose: this.getLivePose(),
+    };
   }
 };
 
@@ -2154,3 +2271,4 @@ if (initThree()) {
     return result;
   });
 }
+if (import.meta.hot) import.meta.hot.dispose(() => interactionAbort.abort());

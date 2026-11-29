@@ -127,15 +127,105 @@ export default function NebulosaChapter({ startupCoverActive = false, startupFon
     let initialSetupFocusReady = false, initialSetupFocusCancelled = false;
     let recomposition, recompositionError = '', engineStarted = false, retryPending = false;
     let engineStartPromise = null, preparingStartup = false;
+    let wormhole = null, wormholeRemap = null, wormholeLoading = false, wormholeFailed = false;
+    let wormholeIdleHandle = 0, transitionMode = 'pending';
+    let wasWormholeActive = false, prevClosing = 0, prevNow = performance.now(), smoothVel = 0;
+    const pointer = { x: 0, y: 0 };
     let measuredWidth = innerWidth, measuredHeight = innerHeight, lastScrollY = scrollY;
     const ease = value => { const t = clamp(value); return t * t * (3 - 2 * t); };
+    const smoothstep = (a, b, x) => ease((x - a) / (b - a));
     const panFollower = createPanFollower();
     let snapPan = true;
+
+    function replaceTransitionCanvas() {
+      const prev = recompositionCanvas.current;
+      if (!prev || !prev.parentNode) return prev;
+      const next = document.createElement('canvas');
+      next.className = 'nebulosa-recomposition';
+      next.setAttribute('aria-hidden', 'true');
+      prev.replaceWith(next);
+      recompositionCanvas.current = next;
+      return next;
+    }
+
+    async function activateRecompositionFallback() {
+      if (disposed || recomposition || state.current.failed) return;
+      if (wormhole) {
+        wormhole.dispose();
+        wormhole = null;
+        replaceTransitionCanvas();
+      }
+      try {
+        const { createRecomposition } = await import('./engine/recomposition.js');
+        if (disposed || state.current.failed) return;
+        recomposition = createRecomposition({ canvas: recompositionCanvas.current });
+        measureRecomposition();
+        transitionMode = 'recomposition';
+        schedule();
+      } catch (cause) {
+        if (disposed) return;
+        recomposition?.dispose(); recomposition = null;
+        transitionMode = 'css';
+        if (!state.current.failed) console.warn('Recomposición de respaldo no disponible; usando fundido CSS.', cause);
+      }
+    }
+
+    async function ensureWormhole() {
+      if (disposed || wormhole || wormholeLoading || wormholeFailed || state.current.failed || !state.current.ready) return;
+      wormholeLoading = true;
+      try {
+        const mod = await import('./engine/wormhole.js');
+        if (disposed || state.current.failed) return;
+        const grains = window.amyReview?.exportWormholeGrains?.();
+        if (!grains) throw new Error('Granos del motor real no disponibles.');
+        if (recomposition) {
+          recomposition.dispose();
+          recomposition = null;
+          replaceTransitionCanvas();
+        }
+        wormholeRemap = mod.remapTimeline;
+        wormhole = mod.createWormhole({
+          canvas: recompositionCanvas.current,
+          destContainer: about.current,
+          onContextLost: () => {
+            if (!disposed) {
+              wormholeFailed = true;
+              activateRecompositionFallback();
+            }
+          },
+        });
+        wormhole.initFromGrains(grains);
+        wormhole.resize(view.clientWidth, view.clientHeight);
+        transitionMode = 'wormhole';
+        schedule();
+      } catch (cause) {
+        if (disposed) return;
+        wormholeFailed = true;
+        wormhole?.dispose();
+        wormhole = null;
+        if (!state.current.failed) {
+          console.warn('Wormhole no disponible; usando recomposición de respaldo.', cause);
+          activateRecompositionFallback();
+        }
+      } finally {
+        wormholeLoading = false;
+      }
+    }
+
+    function scheduleLazyWormhole() {
+      if (disposed || wormhole || wormholeLoading || wormholeFailed || state.current.failed || !state.current.ready || startupCover.current) return;
+      if (wormholeIdleHandle) return;
+      wormholeIdleHandle = setTimeout(() => {
+        wormholeIdleHandle = 0;
+        ensureWormhole();
+      }, 120);
+    }
 
     function measureRecomposition() {
       if (!recomposition) return;
       const box = screen.current.getBoundingClientRect(), width = view.clientWidth, height = view.clientHeight;
-      const title = about.current.querySelector('h2'), rect = title.getBoundingClientRect();
+      const title = about.current.querySelector('[data-recomposition-title]') || about.current.querySelector('h2');
+      const rect = title.getBoundingClientRect();
       const font = getComputedStyle(title), mask = document.createElement('canvas');
       mask.width = width; mask.height = height;
       const context = mask.getContext('2d');
@@ -159,7 +249,8 @@ export default function NebulosaChapter({ startupCoverActive = false, startupFon
           }
         }
       } else {
-        for (const panel of about.current.querySelectorAll('.amy-about-panel')) {
+        // Setup's hero and hardware cards: the particles draw their frames.
+        for (const panel of about.current.querySelectorAll('[data-recomposition-frame], .amy-about-panel')) {
           const r = panel.getBoundingClientRect(), left = r.left - box.left, top = r.top - box.top;
           const right = r.right - box.left, bottom = r.bottom - box.top;
           for (let x = left; x < right; x += 5) targets.push([x / width, top / height], [x / width, bottom / height]);
@@ -207,6 +298,7 @@ export default function NebulosaChapter({ startupCoverActive = false, startupFon
       if (keepEnd) scrollTo({ top: start + span, behavior: 'instant' });
       else if (keepProgress !== null) scrollTo({ top: start + keepProgress * span, behavior: 'instant' });
       measureRecomposition();
+      wormhole?.resize(view.clientWidth, view.clientHeight);
       schedule();
     }
 
@@ -281,14 +373,22 @@ export default function NebulosaChapter({ startupCoverActive = false, startupFon
       screen.current.setAttribute('aria-hidden', String(pan < 1 || !s.active));
       Object.assign(s, { pan, panWidth: innerWidth, panOffset: pan * innerWidth,
         flowCompensationY: releaseDistance, bridgeEnd });
+      const now = performance.now();
       const api = window.amyReview;
       // The engine is visible as soon as the incoming screen shows; Flow hold renders nothing.
       const storyProgress = engineStory(p, s.layout.ranges);
       const birth = evaluateNebulosa(storyProgress, s.layout).birth;
       // Effective values the engine renders (raw progress/birth stay in getState() as before).
       Object.assign(s, { storyProgress, storyBirth: birth });
+      if (s.ready && !s.failed && !startupCover.current && (pan > .01 || p > .05 || closingProgress > 0)) {
+        ensureWormhole();
+      }
+      const useWormhole = Boolean(wormhole?.isReady() && !wormholeFailed && !s.failed && !s.reduced);
+      const wormholeActive = useWormhole && s.active && closingProgress > 0 && closingProgress < 1;
       const engineVisible = s.ready && (pan > .01 || birth > 0) && closingProgress < 1;
-      const dissolve = s.reduced ? Number(closingProgress > 0) : ease(closingProgress / .17);
+      const dissolve = useWormhole
+        ? (wormholeActive || closingProgress >= 1 ? 1 : 0)
+        : (s.reduced ? Number(closingProgress > 0) : ease(closingProgress / .17));
       const fallbackVisible = s.failed && s.active && pan === 1 && birth > 0 && dissolve < 1;
       const releaseFallbackFocus = !fallbackVisible && fallback.current?.contains(document.activeElement);
       screen.current.dataset.fallback = String(s.failed);
@@ -296,16 +396,65 @@ export default function NebulosaChapter({ startupCoverActive = false, startupFon
       fallback.current.inert = !fallbackVisible;
       fallback.current.setAttribute('aria-hidden', String(!fallbackVisible));
       fallback.current.style.opacity = String(1 - dissolve);
+
+      const canvasEl = recompositionCanvas.current;
+      let wormholeQ = 0;
+      if (useWormhole) {
+        wormholeQ = wormholeRemap(closingProgress);
+        if (wormholeActive) {
+          if (!wasWormholeActive && prevClosing <= .01) {
+            wormhole.syncPose(api?.getLivePose?.());
+          }
+          if (prevClosing >= .98 && closingProgress < .98) {
+            wormhole.onReverseStart?.();
+          }
+          const dt = Math.max(.001, Math.min(.05, (now - prevNow) / 1000));
+          const jumped = Math.abs(closingProgress - prevClosing) > .35;
+          const instVel = jumped ? 0 : Math.abs(closingProgress - prevClosing) / dt;
+          smoothVel = jumped ? 0 : smoothVel + (instVel - smoothVel) * (1 - Math.exp(-dt * 12));
+          if (smoothVel < .001) smoothVel = 0;
+          wormhole.update(closingProgress, smoothVel, dt, pointer);
+          if (canvasEl) {
+            canvasEl.style.visibility = 'visible';
+            canvasEl.style.opacity = String(wormhole.getCanvasOpacity(closingProgress));
+          }
+        } else {
+          if (wasWormholeActive || (closingProgress >= 1 && prevClosing < 1) || (closingProgress <= 0 && prevClosing > 0)) {
+            wormhole.setIdle(closingProgress);
+          }
+          smoothVel = 0;
+          if (canvasEl) {
+            canvasEl.style.visibility = 'hidden';
+            canvasEl.style.opacity = '0';
+          }
+        }
+        wasWormholeActive = wormholeActive;
+        prevClosing = closingProgress;
+        prevNow = now;
+      } else {
+        if (wasWormholeActive) {
+          wormhole?.setIdle(closingProgress);
+          wasWormholeActive = false;
+        }
+        prevClosing = closingProgress;
+        prevNow = now;
+        smoothVel = 0;
+        if (!s.failed && !s.reduced && closingProgress > 0 && closingProgress < 1 && wormholeFailed && !recomposition) {
+          activateRecompositionFallback();
+        }
+      }
+
       let stats = api?.getStats();
       if (s.ready && api) {
-        api.setPresentationVisible?.(engineVisible && dissolve < 1 && !startupCover.current);
-        // Keep the accepted live scene formed while A takes over its closing pixels.
+        const engineActiveNow = engineVisible && dissolve < 1 && !startupCover.current;
+        api.setPresentationVisible?.(engineActiveNow);
+        // Keep the accepted live scene formed while the closing transition takes over.
         const engineProgress = Math.min(storyProgress, s.layout.ranges.hold[1]);
         if (previousEngineProgress !== engineProgress) {
           api.setStoryProgress(engineProgress);
           previousEngineProgress = engineProgress;
         }
-        const motionPaused = s.paused || s.reduced || !s.active || closingProgress >= 1 || startupCover.current;
+        const motionPaused = s.paused || s.reduced || !s.active || (useWormhole ? closingProgress > 0 : closingProgress >= 1) || startupCover.current;
         if (previousPause !== motionPaused) {
           api.setMotionPaused(motionPaused);
           previousPause = motionPaused;
@@ -316,9 +465,11 @@ export default function NebulosaChapter({ startupCoverActive = false, startupFon
       stage.dataset.engineStatus = s.engineStatus;
       stage.style.pointerEvents = engineVisible && dissolve < 1 && !s.reduced && !s.paused ? 'auto' : 'none';
       document.getElementById('webgl-canvas').style.opacity = String(1 - dissolve);
-      const aboutOpacity = s.reduced ? Number(closingProgress > 0) : ease((closingProgress - .52) / .43);
+      const aboutOpacity = useWormhole
+        ? (closingProgress >= 1 ? 1 : closingProgress <= 0 ? 0 : wormhole.getDestOpacity(closingProgress))
+        : (s.reduced ? Number(closingProgress > 0) : ease((closingProgress - .52) / .43));
       about.current.style.opacity = String(aboutOpacity);
-      about.current.inert = (s.reduced ? closingProgress <= 0 : closingProgress < .94) || !s.active;
+      about.current.inert = (useWormhole ? closingProgress < .98 : (s.reduced ? closingProgress <= 0 : closingProgress < .94)) || !s.active;
       about.current.setAttribute('aria-hidden', String(aboutOpacity <= .01 || !s.active));
       if ((pendingSetupFocus || initialSetupFocusReady) && !about.current.closest('[inert]')) {
         const focused = document.activeElement;
@@ -329,12 +480,21 @@ export default function NebulosaChapter({ startupCoverActive = false, startupFon
         pendingSetupFocus = false;
         if (initialSetupFocusReady) cancelInitialSetupFocus();
       }
-      recomposition?.update(closingProgress, s.reduced);
+      if (!useWormhole) {
+        recomposition?.update(closingProgress, s.reduced);
+        if (canvasEl) {
+          const fallbackCanvasVisible = Boolean(recomposition && closingProgress > 0 && closingProgress < 1 && !s.reduced);
+          canvasEl.style.visibility = fallbackCanvasVisible ? 'visible' : 'hidden';
+          canvasEl.style.opacity = fallbackCanvasVisible ? '1' : '0';
+        }
+      }
       const anchors = stats?.story?.anchors;
       s.anchorSource = anchors ? 'engine' : 'unavailable';
-      const labelsOpacity = closingProgress > 0 ? (s.reduced ? 0 : 1 - ease(closingProgress / .20)) : phase.labelsOpacity;
-      const linksActive = s.ready && s.active && pan === 1 && phase.logoGather === 1 && dissolve < 1
-        && (closingProgress > 0 ? labelsOpacity > .01 : labelsOpacity >= .99);
+      const labelsOpacity = closingProgress > 0
+        ? (s.reduced ? 0 : useWormhole ? 1 - smoothstep(.015, .075, wormholeQ) : 1 - ease(closingProgress / .20))
+        : phase.labelsOpacity;
+      const linksActive = s.ready && s.active && pan === 1 && phase.logoGather === 1
+        && (useWormhole ? closingProgress <= .01 && labelsOpacity >= .99 : dissolve < 1 && (closingProgress > 0 ? labelsOpacity > .01 : labelsOpacity >= .99));
       s.socialLinksActive = linksActive;
       // Each name is inked over the last stretch of its own glyph's formation, in one
       // continuous move with it, instead of waiting for the scroll's label range. Leaving
@@ -344,15 +504,15 @@ export default function NebulosaChapter({ startupCoverActive = false, startupFon
         const ink = !s.ready ? 0 : icons && !s.reduced ? leaving * ease((icons.glyphs[social.id] - .6) / .4) : labelsOpacity;
         placeLabel(socialElements.current[social.id], anchors?.[social.id], s.ready ? labelsOpacity : 0, linksActive, ink);
       }
-      if (socialHint.current) socialHint.current.hidden = !linksActive || Boolean(icons && !s.reduced && icons.value < 1);
+      if (socialHint.current) socialHint.current.hidden = !linksActive || (useWormhole && closingProgress > 0) || Boolean(icons && !s.reduced && icons.value < 1);
       if (releaseFallbackFocus) {
         const next = linksActive && host.querySelector('a.nebulosa-social[data-link-active="true"]');
         if (next) next.focus({ preventScroll: true });
         else document.activeElement.blur();
       }
-      // The same frame loop continues only while the visual pan converges or the
-      // running engine is still forming the glyphs.
-      if (following || (icons && !icons.settled && s.active && previousPause === false)) schedule();
+      // The same frame loop continues only while the visual pan converges, the
+      // running engine is still forming the glyphs, or the wormhole is visibly active.
+      if (following || (icons && !icons.settled && s.active && previousPause === false) || (wormholeActive && !document.hidden)) schedule();
     }
 
     function schedule() { if (!frame && !disposed) frame = requestAnimationFrame(update); }
@@ -404,6 +564,7 @@ export default function NebulosaChapter({ startupCoverActive = false, startupFon
           const entry = new URLSearchParams(location.search).get('p');
           if (import.meta.env.DEV && entry !== null && Number.isFinite(Number(entry))) goTo(Number(entry));
         }
+        scheduleLazyWormhole();
         update();
       } else if (stats?.status === 'error') {
         state.current.ready = false;
@@ -473,7 +634,7 @@ export default function NebulosaChapter({ startupCoverActive = false, startupFon
     }) : 0;
     window.nebulosaPreview = {
       goTo,
-      getState: () => ({ ...state.current, ...evaluateNebulosa(state.current.progress, state.current.layout), phase: state.current.chapterPhase, socialHold: heldSocial()?.dataset.social || null, recomposition: recomposition?.stats() || null, engine: window.amyReview?.getStats() || null }),
+      getState: () => ({ ...state.current, ...evaluateNebulosa(state.current.progress, state.current.layout), phase: state.current.chapterPhase, socialHold: heldSocial()?.dataset.social || null, transitionMode, wormhole: wormhole?.getStats() || null, recomposition: wormhole?.getStats() || recomposition?.stats() || null, engine: window.amyReview?.getStats() || null }),
     };
     function startEngine() {
       if (engineStarted || disposed) return engineStartPromise;
@@ -486,18 +647,6 @@ export default function NebulosaChapter({ startupCoverActive = false, startupFon
           window.amyReview?.setPresentationVisible(false);
           window.amyReview?.setMotionPaused(true);
         }
-        try {
-          const { createRecomposition } = await import('./engine/recomposition.js');
-          if (disposed) return;
-          recomposition = createRecomposition({ canvas: recompositionCanvas.current });
-          measureRecomposition();
-        } catch (cause) {
-          if (disposed) return;
-          console.error('No se ha podido iniciar la recomposición.', cause);
-          recomposition?.dispose(); recomposition = null;
-          recompositionError = 'No se ha podido iniciar la transición. Vuelve a cargar la página.';
-          setError(recompositionError);
-        }
         checkEngine();
       }).catch(cause => {
         if (disposed) return;
@@ -509,7 +658,10 @@ export default function NebulosaChapter({ startupCoverActive = false, startupFon
       return engineStartPromise;
     }
     startStartupEngine.current = startEngine;
-    refreshStartup.current = update;
+    refreshStartup.current = () => {
+      if (!startupCover.current) scheduleLazyWormhole();
+      update();
+    };
     prepareStartupEngine.current = async () => {
       if (preparingStartup || disposed) return;
       preparingStartup = true;
@@ -523,16 +675,15 @@ export default function NebulosaChapter({ startupCoverActive = false, startupFon
         if (!disposed) startupCallback.current?.('nebula', 'fallback');
       }
       if (disposed) return;
-      try {
-        if (!recomposition) throw new Error('Recomposition unavailable.');
-        // Fonts and the actual destination layout have settled before this call.
-        measureRecomposition();
-        await recomposition.prepareStartup();
-        if (!disposed) startupCallback.current?.('recomposition', 'ready');
-      } catch {
-        if (!disposed) startupCallback.current?.('recomposition', 'fallback');
-      }
-      if (!disposed) { checkEngine(); update(); }
+      // The whole site loads behind the cover: the wormhole (shaders warmed on creation)
+      // and its SETUP mosaic are ready before entry; if anything fails, the lazy path remains.
+      checkEngine();
+      await ensureWormhole();
+      let transitionReady = false;
+      try { transitionReady = Boolean(wormhole && await wormhole.prepareTargets()); } catch { /* lazy path remains */ }
+      if (disposed) return;
+      startupCallback.current?.('recomposition', transitionReady ? 'ready' : 'fallback');
+      if (!disposed) update();
     };
     // Deep links and manual continuation retain the near-chapter loading path.
     const engineObserver = new IntersectionObserver(entries => {
@@ -543,8 +694,19 @@ export default function NebulosaChapter({ startupCoverActive = false, startupFon
     const observer = new ResizeObserver(measure);
     if (flow) observer.observe(flow);
     if (portal) observer.observe(portal);
-    document.fonts.ready.then(() => { if (!disposed) measure(); });
+    document.fonts.ready.then(() => { if (!disposed) { measure(); wormhole?.refreshTargets(); } });
+    const onPointerMove = event => {
+      if (!innerWidth || !innerHeight) return;
+      pointer.x = clamp(event.clientX / innerWidth) * 2 - 1;
+      pointer.y = clamp(event.clientY / innerHeight) * 2 - 1;
+    };
+    const onVisibilityChange = () => {
+      if (document.hidden) wormhole?.setIdle();
+      else schedule();
+    };
     addEventListener('scroll', schedule, { passive: true });
+    addEventListener('pointermove', onPointerMove, { passive: true });
+    document.addEventListener('visibilitychange', onVisibilityChange);
     addEventListener('keydown', releaseSocialFocus);
     document.addEventListener('click', rememberFlowFragment, true);
     addEventListener('resize', measure);
@@ -555,14 +717,17 @@ export default function NebulosaChapter({ startupCoverActive = false, startupFon
     addEventListener('amy-engine-status', checkEngine);
     return () => {
       removeEventListener('amy-engine-status', checkEngine);
-      disposed = true; cancelAnimationFrame(frame); clearTimeout(poll); observer.disconnect();
+      disposed = true; cancelAnimationFrame(frame); clearTimeout(poll); clearTimeout(wormholeIdleHandle); observer.disconnect();
       startStartupEngine.current = prepareStartupEngine.current = refreshStartup.current = null;
       retryScene.current = null;
       engineObserver.disconnect();
       cancelAnimationFrame(initialSetupFrame);
       cancelInitialSetupFocus();
+      wormhole?.dispose();
       recomposition?.dispose();
       removeEventListener('scroll', schedule); removeEventListener('resize', measure);
+      removeEventListener('pointermove', onPointerMove);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       removeEventListener('keydown', releaseSocialFocus);
       socialHover.current = null;
       document.removeEventListener('click', rememberFlowFragment, true);

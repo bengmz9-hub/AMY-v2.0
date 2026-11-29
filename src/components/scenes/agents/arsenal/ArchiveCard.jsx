@@ -10,7 +10,7 @@ export default function ArchiveCard({ agent, activeAbility, onAbilityChange, act
     <div className="archive-b__sheet">
       <header className="archive-b__identity">
         <p className="archive-b__provenance"><span>{agent.guide.role}</span><span>{agent.guide.origin}</span></p>
-        <h2 className="archive-b__name">{agent.name}</h2>
+        <p className="archive-b__name">{agent.name}</p>
         <p className="archive-b__alias">{alias}</p>
       </header>
       <ArchiveDetails agent={agent} activeAbility={activeAbility} onAbilityChange={onAbilityChange}

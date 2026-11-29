@@ -45,8 +45,12 @@
   font: 400 16px/1.7 Inter, Arial, sans-serif;
 }
 .agent-intro__source {
-  display: inline-block;
-  margin-top: 17px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 44px;
+  min-height: 44px;
+  margin-top: 4px;
   color: #b5e4f2;
   font: 400 11px/1.5 Inter, Arial, sans-serif;
   text-decoration: none;
@@ -77,5 +81,5 @@
   .agent-intro__body { min-height: 0; }
   .agent-intro__role { width: 100%; max-width: 330px; margin-bottom: 24px; font-size: clamp(30px, 8.5vw, 38px); }
   .agent-intro__bio { font-size: 14px; line-height: 1.7; }
-  .agent-intro__source { margin-top: 15px; }
+  .agent-intro__source { margin-top: 2px; }
 }

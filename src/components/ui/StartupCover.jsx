@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import './StartupCover.css';
 
+// Visible time after which pending tasks fall back so the cover never stays forever.
+const STARTUP_WATCHDOG_MS = 12000;
+
 export function shouldPrepareStartup() {
   return !window.location.hash && window.scrollY === 0 &&
     performance.getEntriesByType('navigation')[0]?.type !== 'back_forward';
@@ -66,8 +69,10 @@ export default function StartupCover({ tasks, onFinish, onFontsPrepared }) {
   const [canContinue, setCanContinue] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [slow, setSlow] = useState(false);
+  const [timedOut, setTimedOut] = useState(false);
   const [hidden, setHidden] = useState(document.hidden);
-  const states = Object.values({ ...tasks, fonts });
+  // Fail-open: after the watchdog, a task that never settles counts as its fallback.
+  const states = Object.values({ ...tasks, fonts }).map((state) => timedOut && state === 'pending' ? 'fallback' : state);
   const resolved = states.filter((state) => state !== 'pending').length;
   highestProgress.current = Math.max(highestProgress.current, Math.min(99, Math.round(resolved / states.length * 100)));
   const progress = resolved === states.length ? 100 : highestProgress.current;
@@ -150,8 +155,9 @@ export default function StartupCover({ tasks, onFinish, onFontsPrepared }) {
       setHidden(document.hidden);
       if (elapsed >= 2000) setMinimumVisible(true);
       if (elapsed >= 3000) setCanContinue(true);
-      if (elapsed >= 8000) { setSlow(true); return; }
-      const next = elapsed < 2000 ? 2000 : elapsed < 3000 ? 3000 : 8000;
+      if (elapsed >= 8000) setSlow(true);
+      if (elapsed >= STARTUP_WATCHDOG_MS) { setTimedOut(true); return; }
+      const next = elapsed < 2000 ? 2000 : elapsed < 3000 ? 3000 : elapsed < 8000 ? 8000 : STARTUP_WATCHDOG_MS;
       if (!document.hidden) timer = window.setTimeout(tick, next - elapsed);
     };
     document.addEventListener('visibilitychange', tick);

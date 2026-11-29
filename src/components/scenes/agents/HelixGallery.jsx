@@ -261,13 +261,18 @@ export default function HelixGallery({ items, activeIndex = 0, onSelect, enabled
       inert={!enabled}
       onKeyDown={(event) => {
         if (!enabled || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        let index;
         if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-          event.preventDefault();
-          event.stopPropagation();
-          const index = controller.current?.step(event.key === 'ArrowRight' ? 1 : -1);
-          if (cardsRef.current.includes(event.target)) {
-            cardsRef.current[index]?.focus({ preventScroll: true });
-          }
+          index = controller.current?.step(event.key === 'ArrowRight' ? 1 : -1);
+        } else if (event.key === 'Home' || event.key === 'End') {
+          index = controller.current?.select(event.key === 'Home' ? 0 : count - 1);
+        } else {
+          return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        if (cardsRef.current.includes(event.target)) {
+          cardsRef.current[index]?.focus({ preventScroll: true });
         }
       }}
     >

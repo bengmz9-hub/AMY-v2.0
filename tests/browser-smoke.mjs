@@ -393,6 +393,25 @@ try {
       () => window.nebulosaPreview?.getState().closingProgress === 1 && !document.querySelector('.amy-about').inert,
     );
     await endpoint(page, false);
+    const firstCard = page.locator('.hw-card').first();
+    await firstCard.hover();
+    const hoverSwap = await page.locator('.setup-stage').evaluate(el => el.classList.contains('is-item-active'));
+    await firstCard.click();
+    const dialogOpened = await page.locator('dialog.setup-detail').evaluate(el => el.open);
+    await page.locator('.setup-detail__close').click();
+    // React removes the closed <dialog> on its next commit; wait for it instead of racing it.
+    await page.waitForFunction(() => !document.querySelector('dialog.setup-detail'), null, { timeout: 2000 }).catch(() => {});
+    const d2bCheck = await page.evaluate(() => {
+      const d2b = document.querySelector('.setup-d2b');
+      const canvas = document.querySelector('.nebulosa-recomposition');
+      return {
+        dialogClosed: !document.querySelector('dialog.setup-detail'),
+        overflowY: d2b ? d2b.scrollHeight - d2b.clientHeight : -1,
+        wormholeHidden: canvas ? getComputedStyle(canvas).visibility === 'hidden' : false,
+      };
+    });
+    check('Setup D2b preserves hover swap, detail dialog, zero scroll and hidden wormhole', hoverSwap && dialogOpened && d2bCheck.dialogClosed && d2bCheck.overflowY <= 0 && d2bCheck.wormholeHidden, { hoverSwap, dialogOpened, ...d2bCheck });
+    await page.mouse.move(8, 450);
     await page.keyboard.press('End');
     await endpoint(page, false);
     await menu(page, '#gear');

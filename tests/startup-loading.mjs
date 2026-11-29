@@ -76,8 +76,18 @@ try {
     const portrait = latch();
     await hold(page, '**/amy-cutout.webp', portrait);
     await start(page);
-    await page.waitForFunction(() => document.querySelector('[role=progressbar]')?.getAttribute('aria-valuenow') === '89');
-    check('pending portrait does not become 100', await page.locator('[role=progressbar]').getAttribute('aria-valuenow') === '89');
+    // portrait and the SETUP mosaic (same cut-out) stay pending while independent startup tasks finish.
+    await page.waitForFunction(() => {
+      const p = Number(document.querySelector('[role=progressbar]')?.getAttribute('aria-valuenow'));
+      return Number.isFinite(p) && p > 0 && p < 100 &&
+        window.amyReview?.getStats()?.startup?.prepared &&
+        document.querySelector('video.amy-lens-video')?.readyState >= 2 &&
+        document.querySelector('[data-ambient-canvas]')?.dataset.bgReady === 'true' &&
+        document.querySelector('[data-role-icon]')?.dataset.roleCacheSize === '4';
+    });
+    const pendingPortraitProgress = Number(await page.locator('[role=progressbar]').getAttribute('aria-valuenow'));
+    check('pending portrait does not become 100', pendingPortraitProgress > 0 && pendingPortraitProgress < 100 &&
+      await page.locator('.amy-portrait').evaluate(img => !img.complete || img.naturalWidth === 0), { progress: pendingPortraitProgress });
     check('covered video is paused at zero', await page.locator('video.amy-lens-video').evaluate(v => v.paused && v.currentTime === 0));
     check('covered main and navbar inert', await page.evaluate(() => document.querySelector('#main').inert && document.querySelector('.jj-navbar').inert));
     const before = await page.evaluate(() => ({ y: scrollY, overflow: document.documentElement.style.overflow, height: document.querySelector('#main').getBoundingClientRect().height }));
@@ -104,14 +114,22 @@ try {
     await hold(page, '**/amy-cutout.webp', portrait);
     await start(page);
     await page.locator('.startup-cover').waitFor();
+    const coverAt = Date.now();
     check('four squares with original dimensions and timing', await page.locator('.startup-cover__squares').evaluate(e => {
       const styles = [...e.children].map(x => getComputedStyle(x));
       return styles.length === 4 && styles.every(s => s.width === '28px' && s.height === '28px' && s.animationDuration === '1.2s');
     }));
+    await page.waitForFunction(() =>
+      window.amyReview?.getStats()?.startup?.prepared &&
+      document.querySelector('video.amy-lens-video')?.readyState >= 2 &&
+      document.querySelector('[data-ambient-canvas]')?.dataset.bgReady === 'true' &&
+      document.querySelector('[data-role-icon]')?.dataset.roleCacheSize === '4');
     const releasedAt = Date.now();
     portrait.release();
     await entered(page);
-    check('ready entry uses only the remaining two-second minimum and dissolve', Date.now() - releasedAt < 2500);
+    const totalVisibleMs = Date.now() - coverAt;
+    const afterReleaseMs = Date.now() - releasedAt;
+    check('ready entry uses only the remaining two-second minimum and dissolve', totalVisibleMs >= 2000 && afterReleaseMs < 2500, { totalVisibleMs, afterReleaseMs });
     check('all particle scenes prepared before entry', await page.evaluate(() =>
       window.amyReview.getStats().startup.prepared && window.amyReview.getStats().startup.warmedObjects > 0 &&
       window.nebulosaPreview.getState().recomposition.prepared &&
@@ -168,9 +186,14 @@ try {
       };
     });
     await start(page);
-    await page.waitForFunction(() => window.__videoTailPending &&
-      document.querySelector('[role=progressbar]')?.getAttribute('aria-valuenow') === '89');
-    check('last video byte still blocks ready entry', await page.locator('.startup-cover').count() === 1);
+    await page.waitForFunction(() => {
+      const p = Number(document.querySelector('[role=progressbar]')?.getAttribute('aria-valuenow'));
+      return window.__videoTailPending && Number.isFinite(p) && p > 0 && p < 100 &&
+        window.amyReview?.getStats()?.startup?.prepared &&
+        window.nebulosaPreview?.getState()?.recomposition?.prepared;
+    });
+    const tailProgress = Number(await page.locator('[role=progressbar]').getAttribute('aria-valuenow'));
+    check('last video byte still blocks ready entry', tailProgress > 0 && tailProgress < 100 && await page.locator('.startup-cover').count() === 1, { progress: tailProgress });
     check('partial video is never used for playback', await page.locator('video.amy-lens-video').evaluate(v => !v.hasAttribute('src') && v.paused));
     await page.evaluate(() => window.__releaseVideoTail());
     await entered(page);
@@ -198,8 +221,15 @@ try {
       const resource = latch();
       await hold(page, `**/${filename}`, resource);
       await start(page);
-      await page.waitForFunction(() => document.querySelector('[role=progressbar]')?.getAttribute('aria-valuenow') === '89');
-      check('decorative resource still blocks 100', await page.locator('.startup-cover').count() === 1);
+      await page.waitForFunction(() => {
+        const p = Number(document.querySelector('[role=progressbar]')?.getAttribute('aria-valuenow'));
+        return Number.isFinite(p) && p > 0 && p < 100 &&
+          window.amyReview?.getStats()?.startup?.prepared &&
+          window.nebulosaPreview?.getState()?.recomposition?.prepared &&
+          document.querySelector('video.amy-lens-video')?.readyState >= 2;
+      });
+      const decoProgress = Number(await page.locator('[role=progressbar]').getAttribute('aria-valuenow'));
+      check('decorative resource still blocks 100', decoProgress > 0 && decoProgress < 100 && await page.locator('.startup-cover').count() === 1, { progress: decoProgress });
       resource.release();
       await entered(page);
     });
@@ -223,8 +253,17 @@ try {
       await route.fulfill({ contentType: 'text/css', body: fontCSS }).catch(() => {});
     });
     await start(page);
-    await page.waitForFunction(() => document.querySelector('[role=progressbar]')?.getAttribute('aria-valuenow') === '56');
-    check('fonts.ready cannot bypass inactive stylesheet', await page.locator('.startup-cover').count() === 1);
+    await page.waitForFunction(() => {
+      const p = Number(document.querySelector('[role=progressbar]')?.getAttribute('aria-valuenow'));
+      const portraitImg = document.querySelector('.amy-portrait');
+      return Number.isFinite(p) && p > 0 && p < 100 &&
+        document.querySelector('video.amy-lens-video')?.readyState >= 2 &&
+        Boolean(portraitImg?.complete && portraitImg.naturalWidth > 0);
+    });
+    const sheetProgress = Number(await page.locator('[role=progressbar]').getAttribute('aria-valuenow'));
+    check('fonts.ready cannot bypass inactive stylesheet', sheetProgress > 0 && sheetProgress < 100 &&
+      await page.locator('link[href*="fonts.googleapis.com/css"]').evaluate(link => link.rel !== 'stylesheet') &&
+      await page.locator('.startup-cover').count() === 1, { progress: sheetProgress });
     sheet.release();
     await entered(page);
   });
@@ -269,11 +308,36 @@ try {
     const video = latch();
     await hold(page, '**/*-av1.webm', video);
     await start(page);
-    await page.waitForFunction(() => document.querySelector('[role=progressbar]')?.getAttribute('aria-valuenow') === '89');
+    await page.waitForFunction(() => {
+      const p = Number(document.querySelector('[role=progressbar]')?.getAttribute('aria-valuenow'));
+      return Number.isFinite(p) && p > 0 && p < 100 &&
+        window.amyReview?.getStats()?.startup?.prepared &&
+        window.nebulosaPreview?.getState()?.recomposition?.prepared;
+    });
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    check('motion preference does not pretend pending download is complete', await page.locator('.startup-cover').count() === 1);
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const reducedVideoProgress = Number(await page.locator('[role=progressbar]').getAttribute('aria-valuenow'));
+    check('motion preference does not pretend pending download is complete', reducedVideoProgress > 0 && reducedVideoProgress < 100 && await page.locator('.startup-cover').count() === 1, { progress: reducedVideoProgress });
     video.release();
     await entered(page);
+  });
+  await scenario('Continue before the video is complete streams it instead of waiting', async page => {
+    const video = latch();
+    await hold(page, '**/*-av1.webm', video);
+    await start(page);
+    const button = page.getByRole('button', { name: 'Continuar', exact: true });
+    await button.waitFor({ timeout: 4500 });
+    check('video is still pending when Continue appears', await page.locator('video.amy-lens-video').evaluate(v => !v.hasAttribute('src')));
+    await button.click();
+    await entered(page, 'continue');
+    check('early exit binds the video file instead of leaving it without a source', await page.locator('video.amy-lens-video').evaluate(v =>
+      Boolean(v.getAttribute('src')?.endsWith('valorant-gameplay-720p-av1.webm'))));
+    video.release();
+    check('late video plays by itself after Continue', await page.waitForFunction(() => {
+      const v = document.querySelector('video.amy-lens-video');
+      return !v.paused && v.currentTime > 0;
+    }, null, { timeout: 8000 }).then(() => true, () => false));
+    check('late video never reopens cover', await page.locator('.startup-cover').count() === 0);
   });
   await scenario('full particle loading waits beyond eight seconds', async page => {
     const particles = latch();
@@ -305,6 +369,48 @@ try {
     await entered(page, 'continue');
     portrait.release();
   });
+  await scenario('unresponsive particle data fails open after the watchdog', async page => {
+    const particles = latch();
+    await hold(page, /\/depth(?:-[^/?]+)?\.f32(?:\?|$)/, particles);
+    await start(page);
+    await page.locator('.startup-cover').waitFor();
+    const coverAt = Date.now();
+    await page.waitForTimeout(8300);
+    check('unresponsive particles still covered after eight seconds', await page.locator('.startup-cover').count() === 1);
+    check('unresponsive particles never report 100', Number(await page.locator('[role=progressbar]').getAttribute('aria-valuenow')) < 100);
+    check('slow load keeps the explicit manual exit', await page.getByRole('button', { name: 'Continuar', exact: true }).isVisible());
+    await page.waitForTimeout(2500);
+    check('watchdog does not fire before its deadline', await page.locator('.startup-cover').count() === 1);
+    await entered(page, 'ready');
+    const elapsed = Date.now() - coverAt;
+    check('watchdog closes the cover by itself before fourteen seconds', elapsed < 14000, elapsed);
+    check('particle data was really unresolved at fallback', await page.evaluate(() =>
+      window.amyReview.getStats().status !== 'ready' && !window.amyReview.getStats().startup.prepared));
+    await page.mouse.wheel(0, 400);
+    await page.waitForFunction(() => scrollY > 0);
+    check('page is usable after the watchdog entry', await page.evaluate(() =>
+      scrollY > 0 && !document.querySelector('#main').inert && !document.querySelector('.jj-navbar').inert));
+    particles.release();
+    await page.waitForTimeout(400);
+    check('late particle data never reopens the cover', await page.locator('.startup-cover').count() === 0);
+  });
+  await scenario('watchdog ignores hidden time (visibility event simulation)', async page => {
+    const particles = latch();
+    await hold(page, /\/depth(?:-[^/?]+)?\.f32(?:\?|$)/, particles);
+    await start(page);
+    await page.locator('.startup-cover').waitFor();
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await page.waitForTimeout(6000);
+    await page.evaluate(() => { delete document.hidden; document.dispatchEvent(new Event('visibilitychange')); });
+    await page.waitForTimeout(6500);
+    check('hidden time does not trigger the watchdog', await page.locator('.startup-cover').count() === 1);
+    check('hidden time does not fake progress', Number(await page.locator('[role=progressbar]').getAttribute('aria-valuenow')) < 100);
+    await entered(page, 'ready');
+    particles.release();
+  });
   for (const hash of ['#amy-home', '#agents', '#gear']) await scenario(`cold deep link ${hash}`, async page => {
     await start(page, hash);
     await entered(page, 'bypassed');
@@ -334,10 +440,18 @@ try {
     const portrait = latch();
     await hold(page, '**/amy-cutout.webp', portrait);
     await start(page);
-    await page.waitForFunction(() => document.querySelector('[role=progressbar]')?.getAttribute('aria-valuenow') === '89');
+    // portrait and the SETUP mosaic (same cut-out) stay pending until portrait.release() below.
+    await page.waitForFunction(() => {
+      const p = Number(document.querySelector('[role=progressbar]')?.getAttribute('aria-valuenow'));
+      return Number.isFinite(p) && p > 0 && p < 100 &&
+        window.amyReview?.getStats()?.startup?.prepared &&
+        document.querySelector('video.amy-lens-video')?.readyState >= 2 &&
+        document.querySelector('[data-ambient-canvas]')?.dataset.bgReady === 'true' &&
+        document.querySelector('[data-role-icon]')?.dataset.roleCacheSize === '4';
+    });
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     portrait.release();
-    await page.locator('.startup-cover--leaving').waitFor();
+    await page.waitForFunction(() => document.querySelector('.startup-cover--leaving'), null, { polling: 'raf' }); // the 200 ms dissolve can fall between sparse polls
     await page.evaluate(() => { location.hash = '#agents'; });
     await entered(page, 'navigation');
     check('dissolve does not own navigation destination', new URL(page.url()).hash === '#agents');

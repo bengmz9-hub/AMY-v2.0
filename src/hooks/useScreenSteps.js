@@ -9,6 +9,7 @@ export function useScreenSteps(enabled = false) {
     const reduced = matchMedia('(prefers-reduced-motion: reduce)');
     let frame = 0, motion = null, lastWritten = scrollY;
     let lastWheel = -Infinity, lastDirection = 0, used = false, intent = 0;
+    let settleUntil = -Infinity, settleDirection = 0;
     const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
     const pageTop = element => {
       let top = 0;
@@ -21,7 +22,7 @@ export function useScreenSteps(enabled = false) {
       if (event?.type === 'pointerdown' && event.pointerType === 'mouse' && event.button === 0
         && event.target instanceof Element && event.target.closest('#nebulosa-chapter')) return;
       cancelAnimationFrame(frame); frame = 0; motion = null;
-      intent = 0; used = false; lastWritten = scrollY;
+      intent = 0; used = false; settleUntil = -Infinity; settleDirection = 0; lastWritten = scrollY;
     }
     function blocked() {
       return !fine.matches || reduced.matches || document.hidden || document.getElementById('main')?.inert
@@ -54,7 +55,7 @@ export function useScreenSteps(enabled = false) {
         // follows at once. AMY and her socials are complete by about 55% of the amy range
         // (the engine leads it, see NebulosaChapter); the rest only carries the scroll on
         // to the labels. The 20% and 65% beats keep the fusion's own pacing as it was.
-        { ...phase('AMY', layout.distances.hold), arrival: 2700, beats: [
+        { ...phase('AMY', layout.distances.hold), holdEnd: start + layout.distances.hold[1] * height, arrival: 2700, beats: [
           { y: start + layout.distances.birth[1] * height, time: 850 },
           { y: start + layout.distances.field[1] * height, time: 1100 },
           { y: start + (layout.distances.amy[0] * .8 + layout.distances.amy[1] * .2) * height, time: 1380 },
@@ -79,14 +80,22 @@ export function useScreenSteps(enabled = false) {
       active.currentVelocity = distance * (6 * t - 6 * t * t) / segment.duration + segment.velocity * (3 * t * t - 4 * t + 1) + (segment.endVelocity || 0) * (3 * t * t - 2 * t);
       scrollTo({ top: segment.from + offset, behavior: 'instant' }); lastWritten = scrollY;
       if (elapsed < active.duration) frame = requestAnimationFrame(tick);
-      else { scrollTo({ top: active.to, behavior: 'instant' }); lastWritten = scrollY; motion = null; }
+      else {
+        scrollTo({ top: active.to, behavior: 'instant' });
+        lastWritten = scrollY;
+        motion = null;
+        if (active.path) { settleUntil = performance.now() + 220; settleDirection = active.direction; }
+      }
     }
     function nebulaPath(zones, from, to, velocity) {
       const helix = zones.find(zone => zone.label === 'Hélice');
       const amy = zones.find(zone => zone.label === 'AMY');
       if (!helix || !amy || ![helix.target, amy.target].includes(to)
-        || from >= amy.target + 2 || (to === helix.target && from <= helix.target + 2)) return null;
-      const beats = [{ y: helix.target, time: 0 }, ...amy.beats, { y: amy.target, time: amy.arrival }];
+        || from > amy.end + 2
+        || (to === amy.target && from >= amy.target - 2)
+        || (to === helix.target && from <= helix.target + 2)) return null;
+      const endY = to === helix.target ? Math.max(from, amy.target) : amy.target;
+      const beats = [{ y: helix.target, time: 0 }, ...amy.beats, { y: endY, time: amy.arrival }];
       function timeAt(y) {
         if (y <= beats[0].y) return 0;
         for (let i = 1; i < beats.length; i++) if (y <= beats[i].y) {
@@ -106,9 +115,48 @@ export function useScreenSteps(enabled = false) {
       return points.slice(1).map((point, i) => ({ from: points[i].y, to: point.y, start: points[i].time, end: point.time,
         duration: point.time - points[i].time, velocity: speeds[i], endVelocity: speeds[i + 1] }));
     }
+    function setupPath(zones, from, to, velocity) {
+      const amy = zones.find(zone => zone.label === 'AMY');
+      const setup = zones.find(zone => zone.label === 'Setup');
+      if (!amy || !setup || ![amy.target, setup.target].includes(to)
+        || from < amy.start - 2
+        || (to === amy.target && from <= amy.target + 2)
+        || (to === setup.target && from >= setup.target - 2)) return null;
+      const holdEnd = clamp(amy.holdEnd, amy.target + 1, setup.target - 1);
+      const span = setup.target - holdEnd;
+      const totalDuration = 3500;
+      const startY = to === setup.target ? Math.min(from, amy.target) : amy.target;
+      const beats = [
+        { y: startY, time: 0 },
+        { y: holdEnd + span * .004, time: 60 },
+        { y: holdEnd + span * .215, time: 980 },
+        { y: holdEnd + span * .50, time: 1920 },
+        { y: holdEnd + span * .78, time: 2800 },
+        { y: setup.target, time: totalDuration },
+      ];
+      function timeAt(y) {
+        if (y <= beats[0].y) return 0;
+        for (let i = 1; i < beats.length; i++) if (y <= beats[i].y) {
+          const a = beats[i - 1], b = beats[i];
+          return a.time + (b.time - a.time) * (y - a.y) / (b.y - a.y);
+        }
+        return totalDuration;
+      }
+      const direction = Math.sign(to - from), origin = timeAt(from);
+      const points = [{ y: from, time: 0 }, ...beats.filter(beat => Math.abs(beat.time - origin) > 1 && direction * (beat.y - from) > 1 && direction * (to - beat.y) > 1)
+        .sort((a, b) => direction * (a.y - b.y)).map(beat => ({ y: beat.y, time: Math.abs(beat.time - origin) })),
+        { y: to, time: Math.abs(timeAt(to) - origin) }];
+      if (points.at(-1).time < 100) return null;
+      const slopes = points.slice(1).map((point, i) => (point.y - points[i].y) / (point.time - points[i].time));
+      const speeds = points.map((point, i) => i === 0 ? direction * Math.min(Math.abs(velocity), Math.abs(slopes[0]) * 2)
+        : i === points.length - 1 ? 0 : 2 * slopes[i - 1] * slopes[i] / (slopes[i - 1] + slopes[i]));
+      return points.slice(1).map((point, i) => ({ from: points[i].y, to: point.y, start: points[i].time, end: point.time,
+        duration: point.time - points[i].time, velocity: speeds[i], endVelocity: speeds[i + 1] }));
+    }
     function move(direction) {
       const zones = landmarks();
       const reversing = motion && direction !== motion.direction;
+      if (motion && !reversing && motion.path) return true;
       let index, arrived = false;
       if (motion && !reversing) index = motion.index + direction;
       else {
@@ -131,7 +179,7 @@ export function useScreenSteps(enabled = false) {
         ? direction * Math.min(Math.abs(motion.currentVelocity), Math.abs(to - from) * 2.5 / duration) : 0;
       cancelAnimationFrame(frame);
       motion = { from, to, index, direction, duration, velocity, currentVelocity: velocity, started: performance.now() };
-      motion.path = nebulaPath(zones, from, to, velocity);
+      motion.path = nebulaPath(zones, from, to, velocity) || setupPath(zones, from, to, velocity);
       if (motion.path) motion.duration = motion.path.at(-1).end;
       lastWritten = scrollY; frame = requestAnimationFrame(tick);
       return true;
@@ -145,12 +193,14 @@ export function useScreenSteps(enabled = false) {
         || Math.abs(event.deltaX) >= Math.abs(event.deltaY)
         || target.closest('input, textarea, select, [contenteditable]')) { cancel(); return; }
       if (gap > 160 || direction !== lastDirection) { used = false; intent = 0; }
+      if (direction !== settleDirection) { settleUntil = -Infinity; settleDirection = 0; }
       lastDirection = direction;
       const zones = landmarks();
       if (!motion && ((direction < 0 && scrollY <= 1) || (direction > 0 && scrollY >= zones.at(-1)?.target - 1))) return;
       // An already-owned burst stays with its step as a new panel enters under
       // the pointer. A fresh gesture inside that panel remains native.
       if (used) { event.preventDefault(); return; }
+      if (!motion && direction === settleDirection && now < settleUntil) { used = true; event.preventDefault(); return; }
       if (nested(target, direction)) { cancel(); return; }
       event.preventDefault();
       intent += event.deltaY * (event.deltaMode === 1 ? 24 : event.deltaMode === 2 ? innerHeight : 1);

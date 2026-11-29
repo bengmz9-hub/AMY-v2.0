@@ -1,106 +1,182 @@
-import { useId } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { GEAR_DATA } from '@/data/gearData.js';
 import './SetupConstruction.css';
 
+// SETUP screen (design D2b approved by the user, 29-nov-2026). Gear values come
+// verbatim from gearData.js; "Sensibilidad" is a setting, not hardware, and is
+// left out by the user's decision. Renders were generated for this screen
+// (no brand logos, no people) and live in public/assets/images/setup/.
+const asset = path => `${import.meta.env.BASE_URL}assets/images/${path}`;
+const SCENE = asset('setup/scene-d2.webp');
+const ITEMS = [
+  { name: 'Ratón', id: 'raton', accent: 'cyan', render: 'mouse' },
+  { name: 'Monitor', id: 'monitor', accent: 'violet', render: 'monitor' },
+  { name: 'Teclado', id: 'teclado', accent: 'magenta', render: 'keyboard' },
+  { name: 'Auriculares', id: 'auriculares', accent: 'violet', render: 'headphones' },
+  { name: 'Micrófono', id: 'microfono', accent: 'cyan', render: 'microphone' },
+  { name: 'Tarjeta Gráfica', id: 'gpu', accent: 'magenta', render: 'gpu' },
+  { name: 'Caja PC', id: 'caja', accent: 'violet', render: 'pc-case' },
+  { name: 'Procesador', id: 'procesador', accent: 'cyan', render: 'cpu' },
+  { name: 'Memoria RAM', id: 'ram', accent: 'magenta', render: 'ram' },
+  { name: 'Disco Duro', id: 'disco', accent: 'green', render: 'ssd' },
+].map(meta => {
+  const gear = GEAR_DATA.find(item => item.name === meta.name);
+  return { ...meta, cat: gear.cat, value: gear.value, spec: gear.spec,
+    status: gear.status ? gear.status.replace(/^✓\s*/, '') : '', src: asset(`setup/${meta.render}.webp`) };
+});
+const GROUPS = [
+  { cat: 'perifericos', label: '01 · Periféricos' },
+  { cat: 'pc', label: '02 · Componentes PC' },
+];
+const category = item => (item.cat === 'perifericos' ? 'Periféricos' : 'Componentes PC');
+
+// Keep each " | " segment together so no line starts with "|" or leaves a lonely word.
+function Spec({ text }) {
+  const parts = text.split(' | ');
+  // The space between segments sits outside the nowrap spans (a trailing space inside an inline-block collapses).
+  return parts.map((part, index) => (
+    <span key={part}><span className="setup-spec__seg">{part}{index < parts.length - 1 && <span className="setup-spec__sep"> |</span>}</span>{index < parts.length - 1 && ' '}</span>
+  ));
+}
+
+function Status({ status }) {
+  if (!status) return null;
+  return <span className={`hw-status hw-status--${status === 'Main actual' ? 'main' : 'use'}`}><span className="hw-status__dot" aria-hidden="true" />{status}</span>;
+}
+
 export default function SetupConstruction() {
-  const id = `setup-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
-  const fill = name => `url(#${id}-${name})`;
+  const [hovered, setHovered] = useState(null);
+  const [focused, setFocused] = useState(null);
+  const [detail, setDetail] = useState(null);
+  const [slide, setSlide] = useState(1);
+  const dialog = useRef(null), opener = useRef(null), lower = useRef(null), lastShown = useRef(null);
+  const active = ITEMS.find(item => item.id === (hovered ?? focused)) || null;
+  // The last item stays mounted while its layer fades out, so leaving a card crossfades back to the PC.
+  if (active) lastShown.current = active;
+  const shown = active || lastShown.current;
 
-  return <>
-    <header className="setup-construction__heading">
-      <p className="setup-construction__overline">04 / SU ESPACIO</p>
-      <h2 className="setup-construction__title" id="amy-about-heading">SETUP</h2>
-      <p className="setup-construction__status" lang="en">UNDER CONSTRUCTION</p>
-    </header>
+  useEffect(() => {
+    const element = dialog.current;
+    if (!element || !detail) return undefined;
+    const root = document.documentElement, previous = root.style.overflow;
+    // Locks the page while the detail is open (also pauses useScreenSteps, which checks it).
+    root.style.overflow = 'hidden';
+    if (!element.open) element.showModal();
+    return () => { root.style.overflow = previous; };
+  }, [detail]);
 
-    <figure className="setup-construction__figure">
-      <svg className="setup-construction__desk" viewBox="0 0 1200 660" preserveAspectRatio="xMidYMid meet" aria-hidden="true" focusable="false">
-        <defs>
-          <linearGradient id={`${id}-titanium`} x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stopColor="#635b57" />
-            <stop offset=".28" stopColor="#302e2d" />
-            <stop offset=".68" stopColor="#161819" />
-            <stop offset="1" stopColor="#4f423b" />
-          </linearGradient>
-          <linearGradient id={`${id}-worktop`} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stopColor="#393633" />
-            <stop offset=".48" stopColor="#211f1f" />
-            <stop offset="1" stopColor="#4c3e37" />
-          </linearGradient>
-          <linearGradient id={`${id}-edge`} x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0" stopColor="#66544a" />
-            <stop offset=".2" stopColor="#d3b59a" />
-            <stop offset=".52" stopColor="#a37b6c" />
-            <stop offset=".8" stopColor="#c7a586" />
-            <stop offset="1" stopColor="#51443f" />
-          </linearGradient>
-          <linearGradient id={`${id}-screen`} x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stopColor="#25211e" />
-            <stop offset=".55" stopColor="#141414" />
-            <stop offset="1" stopColor="#201a19" />
-          </linearGradient>
-          <linearGradient id={`${id}-glass`} x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stopColor="#ead6c3" stopOpacity=".1" />
-            <stop offset=".5" stopColor="#ead6c3" stopOpacity="0" />
-          </linearGradient>
-          <radialGradient id={`${id}-halo`}>
-            <stop stopColor="#b48260" stopOpacity=".14" />
-            <stop offset="1" stopColor="#b48260" stopOpacity="0" />
-          </radialGradient>
-          <radialGradient id={`${id}-floor`}>
-            <stop stopColor="#bc8e70" stopOpacity=".12" />
-            <stop offset="1" stopColor="#bc8e70" stopOpacity="0" />
-          </radialGradient>
-          <pattern id={`${id}-stripe`} width="22" height="12" patternUnits="userSpaceOnUse">
-            <path d="M-5 12 7 0M17 12 29 0" stroke="#b89979" strokeWidth="4" opacity=".28" />
-          </pattern>
-        </defs>
+  function closeDetail() {
+    if (dialog.current?.open) dialog.current.close();
+  }
 
-        <ellipse cx="600" cy="300" rx="480" ry="290" fill={fill('halo')} />
-        <ellipse cx="600" cy="613" rx="485" ry="38" fill={fill('floor')} />
+  function onDialogClose() {
+    setDetail(null);
+    opener.current?.focus({ preventScroll: true });
+  }
 
-        {/* Structural paths are the only sampled recomposition targets. */}
-        <path data-recomposition-path="leg-left" d="M165 434H198L222 601 192 608Z" fill={fill('titanium')} stroke="#9e8574" strokeWidth="1.5" />
-        <path data-recomposition-path="leg-right" d="M1002 434H1035L1008 608 978 601Z" fill={fill('titanium')} stroke="#9e8574" strokeWidth="1.5" />
-        <path d="M185 606 224 599 244 609 188 619 171 615Z" fill="#3c3531" stroke="#716156" />
-        <path d="M976 599 1015 606 1029 615 1012 619 956 609Z" fill="#3c3531" stroke="#716156" />
-        <path d="M199 460H1001L997 472H201Z" fill="#191a1b" stroke="#4e4540" />
-        <path d="M180 447 202 593M1020 447 998 593" fill="none" stroke="#d1ad8b" strokeOpacity=".28" />
+  function onLowerBlur(event) {
+    if (!event.currentTarget.contains(event.relatedTarget)) setFocused(null);
+  }
 
-        <path data-recomposition-path="desk" d="M172 350H1028L1120 420Q1125 424 1119 428H81Q75 424 80 420Z" fill={fill('worktop')} stroke={fill('edge')} strokeWidth="2" strokeLinejoin="round" />
-        <path data-recomposition-path="desk-edge" d="M81 428H1119V442H81Z" fill="#292425" stroke="#8d7364" strokeWidth="1.3" />
-        <path d="M83 429H1117" fill="none" stroke={fill('edge')} strokeWidth="2.5" />
-        <path d="M186 359H1014" fill="none" stroke="#ead1b9" strokeOpacity=".14" />
-        <path d="M106 438H1094" fill="none" stroke="#0c0c0e" strokeWidth="2" />
+  function step(direction) {
+    const scroller = lower.current;
+    if (scroller) scroller.scrollBy({ left: direction * (scroller.clientWidth + 10), behavior: 'smooth' });
+  }
 
-        <path d="M573 309H627L635 365H565Z" fill={fill('titanium')} stroke="#8c7969" strokeWidth="1.4" />
-        <path d="M552 362H648L688 378H512Z" fill={fill('titanium')} stroke="#a48b74" strokeWidth="1.3" />
-        <path d="M515 378H685" fill="none" stroke="#cfb297" strokeOpacity=".45" />
+  function onLowerScroll(event) {
+    const scroller = event.currentTarget;
+    setSlide(Math.min(ITEMS.length, Math.max(1, Math.round(scroller.scrollLeft / (scroller.clientWidth || 1)) + 1)));
+  }
 
-        <path data-recomposition-path="monitor" d="M321 54H879Q892 54 892 67V304Q892 317 879 317H321Q308 317 308 304V67Q308 54 321 54Z" fill={fill('titanium')} stroke={fill('edge')} strokeWidth="2" />
-        <rect x="323" y="69" width="554" height="228" rx="3" fill={fill('screen')} stroke="#ad8d75" strokeOpacity=".24" />
-        <path d="M326 72H874L648 294H326Z" fill={fill('glass')} />
-        <path d="M342 91H858" fill="none" stroke="#e1b791" strokeOpacity=".12" />
-        <path d="M342 275H858" fill="none" stroke="#c7a281" strokeOpacity=".14" />
-        <rect x="469" y="252" width="262" height="9" rx="1" fill={fill('stripe')} />
-        <text className="setup-construction__screen-label" textAnchor="middle">
-          <tspan x="600" y="166">UNDER</tspan>{' '}
-          <tspan x="600" y="226">CONSTRUCTION</tspan>
-        </text>
-        <circle cx="864" cy="307" r="1.8" fill="#e6c4a1" opacity=".8" />
+  return <div className="setup-d2b">
+    <section className="setup-hero" data-recomposition-frame aria-label="AMY y su estación de directo">
+      <div className="setup-hero__amy">
+        <div className="setup-hero__glow" aria-hidden="true" />
+        <img src={asset('amy/amy-cutout.webp')} alt="Retrato de AMY con gafas futuristas" className="setup-hero__amy-img" width="1915" height="821" decoding="async" />
+      </div>
 
-        <path d="M422 384H738L774 415H394Z" fill="#101214" stroke="#a48c78" strokeWidth="1.2" strokeLinejoin="round" />
-        <path d="M395 415H773V420H395Z" fill="#302c2a" stroke="#736154" strokeWidth=".8" />
-        <g transform="translate(434 390) skewX(-20)" fill="#a39a8c" opacity=".4">
-          {[0, 1].map(row => Array.from({ length: 12 }, (_, column) => <rect key={`${row}-${column}`} x={column * 24} y={row * 8} width="17" height="5" rx="1" />))}
-          <rect x="9" y="16" width="35" height="5" rx="1" />
-          <rect x="51" y="16" width="164" height="5" rx="1" />
-          <rect x="222" y="16" width="49" height="5" rx="1" />
-        </g>
-        <path d="M818 382H904L938 418H809Z" fill="#20201f" stroke="#a48a72" strokeOpacity=".22" />
-        <path d="M856 382C846 382 840 390 841 400L844 408C846 414 869 414 872 407L872 398C871 388 865 382 856 382Z" fill={fill('titanium')} stroke="#b69b81" strokeWidth="1.2" />
-        <path d="M856 385 858 396M844 398H870" fill="none" stroke="#d1b799" strokeOpacity=".45" />
-      </svg>
-      <figcaption className="setup-construction__caption">El espacio de AMY está en preparación.</figcaption>
-    </figure>
-  </>;
+      <div className="setup-hero__copy">
+        <p className="setup-hero__overline">Estación de stream Valorant</p>
+        <h2 className="setup-hero__title" id="amy-about-heading">
+          <span className="setup-hero__display" data-recomposition-title>SETUP</span>
+          <span className="setup-hero__sub">de AMY</span>
+        </h2>
+        <p className="setup-hero__lead">El equipo con el que AMY juega y hace directo.</p>
+      </div>
+
+      <div className={`setup-stage${active ? ' is-item-active' : ''}`} data-accent={shown?.accent || 'default'}>
+        <div className="setup-stage__layer setup-stage__layer--default">
+          <img src={SCENE} alt="Escena 3D del PC montado y estación de stream de Valorant" className="setup-stage__img setup-stage__img--default" width="1376" height="768" decoding="async" />
+        </div>
+        <div className="setup-stage__layer setup-stage__layer--item" aria-hidden={!active} aria-live="polite">
+          {shown && <>
+            <img src={shown.src} alt={`Render 3D de ${shown.name}: ${shown.value}`} className="setup-stage__img setup-stage__img--item" width="1376" height="768" decoding="async" />
+            <p className="setup-stage__caption">
+              <span className="setup-stage__kicker">{category(shown)} · {shown.name}</span>
+              <strong className="setup-stage__title">{shown.value}</strong>
+              <span className="setup-stage__spec"><Spec text={shown.spec} /></span>
+            </p>
+          </>}
+        </div>
+      </div>
+    </section>
+
+    <section ref={lower} className="setup-lower" aria-label="Equipo de AMY: periféricos y componentes del PC"
+      onMouseLeave={() => setHovered(null)} onBlur={onLowerBlur} onScroll={onLowerScroll}>
+      {GROUPS.map(group => <div key={group.cat} className="setup-row">
+        <div className="setup-row__head">
+          <h3 className="setup-row__label">{group.label}</h3>
+          <span className="setup-row__rule" aria-hidden="true" />
+          <span className="setup-row__count" aria-hidden="true">05</span>
+        </div>
+        <div className="setup-row__grid">
+          {ITEMS.filter(item => item.cat === group.cat).map(item => (
+            <button key={item.id} type="button" data-recomposition-frame
+              className={`hw-card hw-card--${item.accent}${active?.id === item.id ? ' is-active' : ''}`}
+              aria-label={`${item.name}: ${item.value}. Ver detalle`}
+              onMouseEnter={() => setHovered(item.id)} onFocus={() => setFocused(item.id)}
+              onClick={event => { opener.current = event.currentTarget; setDetail(item); }}>
+              <span className="hw-card__media">
+                {item.status && <span className="hw-card__status-pin"><Status status={item.status} /></span>}
+                <img src={item.src} alt="" className="hw-card__img" width="1376" height="768" decoding="async" />
+              </span>
+              <span className="hw-card__info">
+                <span className="hw-card__part">{item.name}</span>
+                <strong className="hw-card__val">{item.value}</strong>
+                <span className="hw-card__spec"><Spec text={item.spec} /></span>
+              </span>
+            </button>
+          ))}
+        </div>
+      </div>)}
+    </section>
+
+    <div className="setup-mobile-nav">
+      <button type="button" className="setup-mobile-nav__btn" onClick={() => step(-1)} aria-label="Pieza anterior">←</button>
+      <span className="setup-mobile-nav__status" aria-live="polite">{slide} / {ITEMS.length}</span>
+      <button type="button" className="setup-mobile-nav__btn" onClick={() => step(1)} aria-label="Siguiente pieza">→</button>
+    </div>
+
+    {detail && <dialog ref={dialog} className={`setup-detail setup-detail--${detail.accent}`} aria-labelledby="setup-detail-title"
+      onClose={onDialogClose} onClick={event => { if (event.target === dialog.current) closeDetail(); }}>
+      <div className="setup-detail__panel">
+        <div className="setup-detail__head">
+          <span className="setup-detail__kicker">{category(detail)} · {detail.name}</span>
+          <button type="button" className="setup-detail__close" onClick={closeDetail} aria-label={`Cerrar detalle de ${detail.value}`}><span aria-hidden="true">×</span></button>
+        </div>
+        <div className="setup-detail__stage">
+          <img src={detail.src} alt={`Render 3D de ${detail.name}: ${detail.value}`} className="setup-detail__img" width="1376" height="768" decoding="async" />
+        </div>
+        <div className="setup-detail__title-row">
+          <h3 id="setup-detail-title" className="setup-detail__title">{detail.value}</h3>
+          <Status status={detail.status} />
+        </div>
+        <p className="setup-detail__label">{detail.name}</p>
+        <div className="setup-detail__spec">
+          <span className="setup-detail__spec-kicker">Especificaciones</span>
+          <p className="setup-detail__spec-text"><Spec text={detail.spec} /></p>
+        </div>
+      </div>
+    </dialog>}
+  </div>;
 }
